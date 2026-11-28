@@ -18,11 +18,37 @@ function createSessionId(): string {
   return `web-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const WELCOME_CARDS = [
+  {
+    icon: "🎁",
+    title: "场景选品与送礼推荐",
+    desc: "不知道具体商品名？按用途、送礼对象帮你精准挑款",
+    prompt: "想给家里长辈挑一款能监测健康的礼物，有推荐吗？",
+  },
+  {
+    icon: "📦",
+    title: "查订单与推荐搭配",
+    desc: "一次搞定订单进度查询与同类商品挑选",
+    prompt: "帮我查下订单 SO202611240002 的状态，顺便推荐一款 200 元左右的耳机",
+  },
+  {
+    icon: "📜",
+    title: "售后服务与规则咨询",
+    desc: "七天无理由、延保价格、运费险与赔付细则随时查",
+    prompt: "延保服务一年多少钱？包含进水保修吗？",
+  },
+  {
+    icon: "🔄",
+    title: "自助办理退货退款",
+    desc: "核对订单信息并经您本人确认后安全提交售后申请",
+    prompt: "帮我把订单 SO202611240003 申请退货退款，原因是不想要了",
+  },
+];
+
 const QUICK_PROMPTS = [
   "你们店里有什么电子产品卖吗？",
   "想给家里长辈挑一款能监测健康的礼物，有推荐吗？",
   "延保服务一年多少钱？包含进水保修吗？",
-  "帮我查下订单 SO202611240002 的状态，顺便推荐一款 200 元左右的耳机",
   "帮我把订单 SO202611240003 申请退货退款，原因是不想要了",
 ];
 
@@ -113,14 +139,13 @@ async function sendMessage(overrideText?: string) {
     citations: [],
     confirmation: null,
   });
-  // 关键：从响应式数组中取 Proxy 引用，确保 SSE 每个 delta 实时触发打字机重绘
+  // 从响应式数组取 Proxy 引用，保证 SSE 每个 delta 实时触发打字机重绘
   const assistantMsg = messages.value[messages.value.length - 1];
   await scrollToBottom();
 
   try {
     await streamAgentChat(sessionId.value, text, async (ev) => {
       if (ev.type === "tool_status") {
-        // 清空模型调用工具前偶发的过渡文字
         assistantMsg.content = "";
         liveHint.value = TOOL_FRIENDLY_STATUS[ev.name] || "正在为您查询信息…";
       } else if (ev.type === "citations" && ev.citations.length) {
@@ -184,19 +209,22 @@ onMounted(() => {
 
 <template>
   <div class="layout">
-    <!-- 左侧：会话管理与快捷体验 -->
+    <!-- 左侧：品牌、新建对话与历史会话 -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-logo">🛒</div>
+        <div class="brand-logo">🛍️</div>
         <div>
           <div class="brand-title">智购助手</div>
           <div class="brand-sub">7×24 在线导购与售后客服</div>
         </div>
       </div>
 
-      <button class="new-chat-btn" @click="startNewSession">+ 新建对话</button>
+      <button class="new-chat-btn" @click="startNewSession">
+        <span>＋</span>
+        <span>开启新对话</span>
+      </button>
 
-      <div class="section-label">历史会话</div>
+      <div class="section-label">最近会话</div>
       <div class="session-list">
         <button
           v-for="s in sessions"
@@ -208,7 +236,7 @@ onMounted(() => {
         >
           {{ s.title }}
         </button>
-        <div v-if="sessions.length === 0" style="font-size: 12px; color: var(--text-muted)">
+        <div v-if="sessions.length === 0" style="font-size: 12px; color: var(--text-muted); padding: 6px">
           暂无历史会话
         </div>
       </div>
@@ -227,90 +255,138 @@ onMounted(() => {
       </div>
     </aside>
 
-    <!-- 主工作区：纯净买家端购物客服界面 -->
+    <!-- 主对话区：纯净买家端购物客服体验 -->
     <main class="chat-main">
       <header class="topbar">
         <div style="display: flex; align-items: center; gap: 10px">
-          <strong>智购客服助手</strong>
-          <span class="session-pill">在线服务中</span>
+          <span class="topbar-title">智购客服助手</span>
+          <span class="online-pill">
+            <span class="online-dot" />
+            在线服务中
+          </span>
         </div>
       </header>
 
-      <!-- RocketMQ 订单状态主动播报横幅 -->
+      <!-- 订单状态主动通知横幅 -->
       <div v-if="notifications.length > 0" class="notif-banner">
         <span>{{ notifications[0].message }}</span>
         <button class="ghost-btn" @click="clearNotificationBanner">知道了</button>
       </div>
 
       <section ref="msgContainer" class="messages">
-        <div v-if="messages.length === 0" class="empty-state">
-          <h2>你好，我是智购助手 👋</h2>
-          <p>
-            我可以帮你挑选商品、查询订单与物流进度、办理售后退款，以及解答店铺售后规则。
-            点击左侧“猜你想问”或直接输入问题即可开始。
-          </p>
-        </div>
-
-        <div v-for="(m, idx) in messages" :key="m.id" class="msg-row" :class="m.role">
-          <div
-            v-if="m.role === 'assistant'"
-            class="bubble"
-          >
-            <div
-              v-if="streaming && idx === messages.length - 1 && liveHint"
-              class="status-hint"
-            >
-              ⏳ {{ liveHint }}
+        <div class="messages-inner">
+          <!-- 欢迎卡片 -->
+          <div v-if="messages.length === 0" class="welcome-box">
+            <div class="welcome-badge">✨ 智能导购 · 订单查询 · 售后保障</div>
+            <h2>你好，有什么可以帮您？</h2>
+            <p class="welcome-sub">
+              告诉我您的预算、送礼需求或订单号，我来帮您挑选在售好物、核对物流进度或解答店铺规则。
+            </p>
+            <div class="welcome-cards">
+              <button
+                v-for="card in WELCOME_CARDS"
+                :key="card.title"
+                class="welcome-card"
+                :disabled="streaming"
+                @click="sendMessage(card.prompt)"
+              >
+                <div class="welcome-card-icon">{{ card.icon }}</div>
+                <div class="welcome-card-title">{{ card.title }}</div>
+                <div class="welcome-card-desc">{{ card.desc }}</div>
+              </button>
             </div>
-            <div v-html="renderMarkdown(m.content || (streaming && idx === messages.length - 1 ? '' : ''))" />
-          </div>
-          <div v-else class="bubble">{{ m.content }}</div>
-
-          <!-- 知识库引用出处（买家可核对规则来源） -->
-          <div v-if="m.citations && m.citations.length > 0" class="citations-row">
-            <span v-for="(c, cIdx) in m.citations" :key="cIdx" class="citation-tag">
-              📚 参考规则：{{ c.title || c.doc_key }}
-            </span>
           </div>
 
-          <!-- 资金操作二次确认交互卡片 -->
-          <div v-if="m.confirmation && !m.confirmation.resolved" class="confirm-card">
-            <div class="confirm-title">🔐 请确认售后申请信息</div>
-            <div>订单号：{{ m.confirmation.summary.orderNo }}</div>
-            <div>售后类型：{{ m.confirmation.summary.aftersaleType }}</div>
-            <div>售后原因：{{ m.confirmation.summary.reason }}</div>
-            <div class="confirm-actions">
-              <button
-                class="btn-confirm"
-                :disabled="streaming"
-                @click="handleConfirmationChoice(m, '确认提交')"
-              >
-                确认提交
-              </button>
-              <button
-                class="btn-cancel"
-                :disabled="streaming"
-                @click="handleConfirmationChoice(m, '取消')"
-              >
-                取消
-              </button>
+          <!-- 对话流 -->
+          <div v-for="(m, idx) in messages" :key="m.id" class="msg-group" :class="m.role">
+            <div class="avatar" :class="m.role">
+              {{ m.role === "assistant" ? "🛍️" : "👤" }}
+            </div>
+
+            <div class="msg-body">
+              <div class="msg-sender">
+                {{ m.role === "assistant" ? "智购助手" : "我" }}
+              </div>
+
+              <div v-if="m.role === 'assistant'" class="bubble">
+                <div
+                  v-if="streaming && idx === messages.length - 1 && liveHint"
+                  class="status-pill"
+                >
+                  <span class="pulse-dot" />
+                  <span>{{ liveHint }}</span>
+                </div>
+                <div
+                  v-if="m.content"
+                  v-html="renderMarkdown(m.content)"
+                />
+                <span
+                  v-if="streaming && idx === messages.length - 1 && !liveHint"
+                  class="typing-cursor"
+                />
+              </div>
+              <div v-else class="bubble">{{ m.content }}</div>
+
+              <!-- 知识库引用出处 -->
+              <div v-if="m.citations && m.citations.length > 0" class="citations-row">
+                <span v-for="(c, cIdx) in m.citations" :key="cIdx" class="citation-tag">
+                  📚 {{ c.title || c.doc_key }}
+                </span>
+              </div>
+
+              <!-- 售后确认卡片 -->
+              <div v-if="m.confirmation && !m.confirmation.resolved" class="confirm-card">
+                <div class="confirm-title">🔐 请核对售后申请信息</div>
+                <div class="confirm-rows">
+                  <div class="confirm-row">
+                    <span>订单号</span>
+                    <strong>{{ m.confirmation.summary.orderNo }}</strong>
+                  </div>
+                  <div class="confirm-row">
+                    <span>售后类型</span>
+                    <strong>{{ m.confirmation.summary.aftersaleType }}</strong>
+                  </div>
+                  <div class="confirm-row">
+                    <span>申请原因</span>
+                    <strong>{{ m.confirmation.summary.reason }}</strong>
+                  </div>
+                </div>
+                <div class="confirm-actions">
+                  <button
+                    class="btn-confirm"
+                    :disabled="streaming"
+                    @click="handleConfirmationChoice(m, '确认提交')"
+                  >
+                    确认提交
+                  </button>
+                  <button
+                    class="btn-cancel"
+                    :disabled="streaming"
+                    @click="handleConfirmationChoice(m, '取消')"
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <footer class="composer">
-        <textarea
-          v-model="inputText"
-          rows="1"
-          placeholder="请输入您的问题（Enter 发送，Shift+Enter 换行）…"
-          :disabled="streaming"
-          @keydown="handleKeydown"
-        />
-        <button class="send-btn" :disabled="streaming || !inputText.trim()" @click="sendMessage()">
-          {{ streaming ? "回复中…" : "发送" }}
-        </button>
-      </footer>
+      <div class="composer-wrap">
+        <footer class="composer">
+          <textarea
+            v-model="inputText"
+            rows="1"
+            placeholder="请输入您的问题，例如：推荐一款 200 元左右的耳机（Enter 发送）…"
+            :disabled="streaming"
+            @keydown="handleKeydown"
+          />
+          <button class="send-btn" :disabled="streaming || !inputText.trim()" @click="sendMessage()">
+            {{ streaming ? "回复中…" : "发送" }}
+          </button>
+        </footer>
+      </div>
     </main>
   </div>
 </template>

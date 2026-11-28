@@ -1,5 +1,6 @@
-# shop-copilot 基础设施一键编排
-# 用法: cd infra && docker compose up -d
+# shop-copilot 全栈一键编排（基础设施 + Java 业务层 + Python Agent 层 + Vue3 前端）
+# 仅起基础设施: docker compose --env-file infra/.env -f infra/docker-compose.yml up -d mysql redis postgres rocketmq-namesrv rocketmq-broker
+# 全栈一键启动: docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --build
 name: shop-copilot
 
 services:
@@ -9,12 +10,12 @@ services:
     container_name: sc-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}   # 从同目录 .env 注入
-      MYSQL_DATABASE: shop                          # 首次启动自动建库
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: shop
       TZ: Asia/Shanghai
-    ports: ["3306:3306"]                            # 宿主机:容器
-    volumes: ["mysql-data:/var/lib/mysql"]          # 具名卷:容器删了数据还在
-    healthcheck:                                    # 健康检查,企业级标配
+    ports: ["3306:3306"]
+    volumes: ["mysql-data:/var/lib/mysql"]
+    healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 5s
       timeout: 3s
@@ -25,7 +26,7 @@ services:
     image: redis:7.4-alpine
     container_name: sc-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]  # 开 AOF 持久化
+    command: ["redis-server", "--appendonly", "yes"]
     ports: ["6379:6379"]
     volumes: ["redis-data:/data"]
     healthcheck:
@@ -51,14 +52,14 @@ services:
       timeout: 3s
       retries: 30
 
-  # ── 消息队列:Namesrv(路由)+ Broker(存储)两个角色 ──
+  # ── 消息队列:Namesrv(路由)+ Broker(存储) ──────
   rocketmq-namesrv:
     image: apache/rocketmq:5.3.1
     container_name: sc-mq-namesrv
     restart: unless-stopped
     command: ["sh", "mqnamesrv"]
     environment:
-      JAVA_OPT_EXT: "-Xms256m -Xmx256m"   # 控制内存,别让默认值吃满 16G
+      JAVA_OPT_EXT: "-Xms256m -Xmx256m"
     ports: ["9876:9876"]
 
   rocketmq-broker:
@@ -71,12 +72,73 @@ services:
       JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn128m"
     ports: ["10911:10911", "10909:10909"]
     volumes:
-      - ./rocketmq/broker.conf:/home/rocketmq/conf/broker.conf:ro  # 绑定挂载,只读
+      - ./rocketmq/broker.conf:/home/rocketmq/conf/broker.conf:ro
+
+  # ── Java 业务服务 + Spring AI MCP Server ──────
+  business-api:
+    build:
+      context: ../business-api
+    container_name: sc-business-api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/shop?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+      DB_USERNAME: root
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      ROCKETMQ_ENABLED: ${ROCKETMQ_ENABLED:-false}
+      ROCKETMQ_NAMESRV: rocketmq-namesrv:9876
+      AGENT_RUNTIME_BASE_URL: http://agent-runtime:8000
+    ports: ["8080:8080"]
+
+  # ── Python LangGraph 多 Agent + RAG 运行时 ─────
+  agent-runtime:
+    build:
+      context: ../agent-runtime
+    container_name: sc-agent-runtime
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      business-api:
+        condition: service_healthy
+    env_file:
+      - path: ../agent-runtime/.env
+        required: false
+    environment:
+      DATABASE_URL: mysql+asyncmy://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/agent
+      RAG_DATABASE_URL: postgresql://postgres:${PG_PASSWORD}@postgres:5432/rag
+      REDIS_URL: redis://redis:6379/0
+      BUSINESS_API_BASE: http://business-api:8080
+      MCP_SERVER_URL: http://business-api:8080/mcp
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports: ["8000:8000"]
+
+  # ── Vue 3 前端 + Nginx 反向代理 ───────────────
+  frontend:
+    build:
+      context: ../frontend
+    container_name: sc-frontend
+    restart: unless-stopped
+    depends_on:
+      agent-runtime:
+        condition: service_healthy
+    ports: ["3000:80"]
 
 volumes:
   mysql-data:
   redis-data:
   pg-data:
-  mq-namesrv-logs:
-  mq-broker-logs:
-  mq-broker-store:

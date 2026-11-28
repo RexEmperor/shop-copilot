@@ -175,12 +175,15 @@
 > **进度日志 2026-11-28(S4 已提交 `91c25d0`)**:新增 `RuntimeMetrics` 与 `/api/metrics` + `/metrics`(Prometheus 格式)实时暴露熔断状态、降级、护栏拦截与 Token 消耗;落地 `.github/workflows/ci.yml` 双语言 CI 门禁并补齐 `AgentEventDispatcher` `@Autowired` 修复;复跑与 CI 完全一致的 Java 非集成全量单测 + Python 39 例单测全绿。
 > **进度日志 2026-11-28(S5 收官)**:完成 `docs/PLAN.md` Phase 5 验收关闭,并在 `docs/面试题库.md` 补齐 5 道口语化企业级工程化面试问答。待确认后推送远端并开启 Phase 6(前端 Vue3 + Docker 全服务容器化)。
 
-### Phase 6 · 前端 + 部署 + 打磨(W13–W14,~24h)
-- [ ] Vue3 简洁聊天页(SSE 流式、会话列表、引用展示)——我可直接帮你写,你负责联调
-- [ ] 全服务 Docker 化,docker compose 一键部署
-- [ ] 可选:云服务器部署公网可访问(或仅本地 + 演示视频)
-- [ ] README 重写:架构图、GIF 演示、评测数据表、QPS/成本数据
-- **验收**:新机器 30 分钟内按 README 跑通全系统
+### Phase 6 · 前端 + 部署 + 打磨(W13–W14,~24h) ✅ 2026-11-28 关闭
+- [x] Vue3 简洁聊天页(Vue 3 + TypeScript + Vite:历史会话、SSE 流式打字机、引用出处标签、资金二次确认卡片、RocketMQ 订单通知横幅,严格保持买家端纯净无运维黑话)
+- [x] 全服务 Docker 化,`docker compose up -d --build` 一键部署(Java/Python/Vue3 多阶段 Dockerfile + Nginx SSE 无缓冲代理 + `init_all.sh` 一键初始化)
+- [x] 可选:本地演示(本地全栈容器化 + 本地开发热重载双模式支持)
+- [x] README 重写:架构图、核心亮点、Phase 2 压测 QPS 与 Phase 4 100 题评测数据表、一键部署教程
+- **验收**:新机器 30 分钟内按 README 跑通全系统 ✅
+
+> **进度日志 2026-11-28(S1/S2 已提交 `961f57c`)**:Python 侧补齐 `/api/sessions`、`/api/sessions/{id}/messages`、`/api/health` 与 CORS 跨域支持(单测 14 例全绿);落地 `frontend/` Vue 3 + TS 纯净买家客服工作台,并按真机体验复盘修复了 4 个关键问题(路由长历史截断防误降级、Vue 3 数组响应式代理修复确保真正逐字流式、侧边栏 `flex-shrink: 0` 解决历史会话按钮压扁、买家端彻底剥离运维监控入口保持系统边界干净),`vue-tsc && vite build` 零报错。
+> **进度日志 2026-11-28(S3/S4 收官)**:补齐 `business-api`、`agent-runtime`、`frontend`(Nginx 关闭 `proxy_buffering` 保障 SSE 流式)多阶段 `Dockerfile`,升级 `infra/docker-compose.yml` 为 8 容器全栈一键编排(修复 Apple Silicon `eclipse-temurin:17-jre-alpine` 清单缺失改用 `17-jre-jammy`,3 个应用镜像全部构建成功)并新增 `infra/scripts/init_all.sh`;重写根目录 `README.md`,更新 `docs/PLAN.md` 与 `docs/面试题库.md` Phase 6 问答。Phase 6 关闭,待确认后开启 Phase 7(求职冲刺)。
 
 ### Phase 7 · 求职包装(W15–W16,~24h)
 - [ ] 技术文章 2~3 篇,选题:①幻觉率从 15%→3% 的优化过程 ②Agent 降级与成本控制 ③MCP 双语言实战

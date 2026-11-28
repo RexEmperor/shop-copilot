@@ -68,9 +68,20 @@ def parse_route_decision(raw_text: str | None) -> tuple[str, list[str], str]:
 
 @observe(name="graph-router")
 async def route_node(state: AgentState, llm: DeepSeekClient) -> dict:
-    """仅携带最近若干轮历史做轻量意图分类，不附带任何工具 schema。"""
+    """仅携带最近若干轮历史（截断长回复避免干扰 JSON 输出）做轻量意图分类，不附带任何工具 schema。"""
     system_prompt = load_prompt("router", config.PROMPT_VERSION)
-    recent = (state.get("history") or [])[-ROUTER_HISTORY_LIMIT:]
+    raw_recent = (state.get("history") or [])[-ROUTER_HISTORY_LIMIT:]
+    recent = [
+        {
+            "role": m.get("role", "user"),
+            "content": (
+                (m.get("content") or "")[:180] + "…"
+                if m.get("role") == "assistant" and len(m.get("content") or "") > 180
+                else (m.get("content") or "")
+            ),
+        }
+        for m in raw_recent
+    ]
     messages = [{"role": "system", "content": system_prompt}, *recent]
 
     try:

@@ -6,7 +6,7 @@
 import json
 
 from redis.asyncio import Redis
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import config
 from app.db import ChatMessage, ChatSession, async_session
@@ -71,3 +71,77 @@ async def build_messages(session_id: str) -> list[dict]:
     history = await get_history(session_id)
     trimmed = history[-config.HISTORY_MAX_MESSAGES:]
     return [{"role": "system", "content": SYSTEM_PROMPT}, *trimmed]
+
+
+async def list_sessions(limit: int = 30, include_eval: bool = False) -> list[dict]:
+    """查询历史会话列表（按最新消息时间倒序，默认过滤自动化评测会话）。"""
+    k = min(max(int(limit or 30), 1), 100)
+    async with async_session() as db:
+        stmt = (
+            select(
+                ChatSession.id.label("session_id"),
+                ChatSession.created_at.label("created_at"),
+                func.count(ChatMessage.id).label("message_count"),
+                func.max(ChatMessage.created_at).label("last_active_at"),
+            )
+            .outerjoin(ChatMessage, ChatMessage.session_id == ChatSession.id)
+            .group_by(ChatSession.id, ChatSession.created_at)
+        )
+        if not include_eval:
+            stmt = stmt.where(~ChatSession.id.like("eval-v%"))
+        stmt = stmt.order_by(
+            func.coalesce(func.max(ChatMessage.created_at), ChatSession.created_at).desc()
+        ).limit(k)
+        rows = (await db.execute(stmt)).all()
+
+        session_ids = [r.session_id for r in rows]
+        previews: dict[str, str] = {}
+        if session_ids:
+            msg_stmt = (
+                select(ChatMessage.session_id, ChatMessage.content)
+                .where(ChatMessage.session_id.in_(session_ids), ChatMessage.role == "user")
+                .order_by(ChatMessage.id.asc())
+            )
+            for sid, content in (await db.execute(msg_stmt)).all():
+                if sid not in previews and content:
+                    previews[sid] = content.strip().replace("\n", " ")[:36]
+
+    return [
+        {
+            "session_id": r.session_id,
+            "title": previews.get(r.session_id) or r.session_id,
+            "message_count": int(r.message_count or 0),
+            "created_at": r.created_at.isoformat() if r.created_at else "",
+            "last_active_at": (
+                r.last_active_at.isoformat()
+                if r.last_active_at
+                else (r.created_at.isoformat() if r.created_at else "")
+            ),
+        }
+        for r in rows
+    ]
+
+
+async def get_session_messages(session_id: str) -> list[dict]:
+    """读取单会话完整持久化消息（含模型、token 与耗时元数据）。"""
+    async with async_session() as db:
+        rows = (
+            await db.execute(
+                select(ChatMessage)
+                .where(ChatMessage.session_id == session_id)
+                .order_by(ChatMessage.id.asc())
+            )
+        ).scalars().all()
+    return [
+        {
+            "id": int(r.id),
+            "role": r.role,
+            "content": r.content,
+            "model": r.model,
+            "prompt_tokens": r.prompt_tokens,
+            "completion_tokens": r.completion_tokens,
+            "elapsed_ms": r.elapsed_ms,
+            "created_at": r.created_at.isoformat() if r.created_at else "",
+        }
+        for r in rows
+    ]

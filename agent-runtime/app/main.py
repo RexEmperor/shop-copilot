@@ -5,12 +5,16 @@ from datetime import datetime
 
 import httpx
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from app.chat import append_message, build_messages
-from app.llm.client import DeepSeekClient
-
-from app.chat import append_message, build_messages, get_history
+from app.chat import (
+    append_message,
+    build_messages,
+    get_history,
+    get_session_messages,
+    list_sessions,
+)
 
 from app.agent import run_agent
 
@@ -20,16 +24,44 @@ from app.agent import run_agent, run_agent_stream
 from app.events import event_processor
 from app.graph import run_graph, run_graph_stream
 from app.graph.workflow import llm as graph_llm
+from app.llm.client import DeepSeekClient
 from app.mcp_client import mcp_client
 from app.metrics import metrics
 
 logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="agent-runtime", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 BUSINESS_API_BASE = config.BUSINESS_API_BASE  # Phase 6 容器化后改为服务名
 
 llm = DeepSeekClient()
+
+
+@app.get("/api/health")
+async def health():
+    """健康检查端点（供 Docker Compose 与前端状态检测使用）。"""
+    return {"status": "UP", "service": "agent-runtime"}
+
+
+@app.get("/api/sessions")
+async def api_list_sessions(limit: int = 30, include_eval: bool = False):
+    """查询历史会话列表。"""
+    sessions = await list_sessions(limit=limit, include_eval=include_eval)
+    return {"count": len(sessions), "items": sessions}
+
+
+@app.get("/api/sessions/{session_id}/messages")
+async def api_session_messages(session_id: str):
+    """查询指定会话的历史消息明细。"""
+    messages = await get_session_messages(session_id)
+    return {"session_id": session_id, "count": len(messages), "items": messages}
 
 
 @app.get("/api/hello")

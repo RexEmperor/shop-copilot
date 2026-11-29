@@ -695,6 +695,25 @@ body,
   cursor: not-allowed;
 }
 
+.stop-btn {
+  padding: 0 16px;
+  height: 38px;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, transform 0.12s;
+}
+
+.stop-btn:hover {
+  background: #fee2e2;
+  transform: translateY(-1px);
+}
+
 @media (max-width: 960px) {
   .layout {
     grid-template-columns: 1fr;

@@ -1,10 +1,11 @@
 """agent-runtime 入口:FastAPI 应用"""
+import asyncio
 import logging
 import json
 from datetime import datetime
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -135,14 +136,51 @@ async def agent_chat(req: ChatRequest):
     }
 
 @app.post("/api/agent-chat/stream")
-async def agent_chat_stream(req: ChatRequest):
-    """SSE 事件流:前端用 fetch + ReadableStream 消费(EventSource 只支持 GET)"""
+async def agent_chat_stream(req: ChatRequest, request: Request):
+    """SSE 事件流:前端用 fetch + ReadableStream 消费，支持断连/停止时协同取消 LangGraph 推理"""
     async def sse():
+        queue: asyncio.Queue[object] = asyncio.Queue(maxsize=64)
+        sentinel = object()
+
+        async def _produce() -> None:
+            try:
+                async for ev in run_graph_stream(req.session_id, req.message):
+                    await queue.put(ev)
+            except asyncio.CancelledError:
+                logging.getLogger("app.main").info(
+                    "SSE producer cancelled for session=%s", req.session_id
+                )
+                raise
+            except Exception as exc:
+                await queue.put({"type": "error", "message": str(exc)})
+            finally:
+                await queue.put(sentinel)
+
+        producer = asyncio.create_task(_produce())
+
+        async def _watch_disconnect() -> None:
+            try:
+                while not producer.done():
+                    if await request.is_disconnected():
+                        producer.cancel()
+                        break
+                    await asyncio.sleep(0.15)
+            except asyncio.CancelledError:
+                pass
+
+        watcher = asyncio.create_task(_watch_disconnect())
+
         try:
-            async for ev in run_graph_stream(req.session_id, req.message):
-                yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
+            while True:
+                item = await queue.get()
+                if item is sentinel:
+                    break
+                yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+        finally:
+            watcher.cancel()
+            if not producer.done():
+                producer.cancel()
+            await asyncio.gather(watcher, producer, return_exceptions=True)
 
     return StreamingResponse(sse(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",

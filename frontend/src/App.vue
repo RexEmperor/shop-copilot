@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { marked } from "marked";
-import { nextTick, onMounted, ref } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   ackNotifications,
   fetchNotifications,
@@ -116,6 +116,12 @@ function startNewSession() {
   messages.value = [];
 }
 
+let activeAbortController: AbortController | null = null;
+
+function stopStreaming() {
+  activeAbortController?.abort();
+}
+
 async function sendMessage(overrideText?: string) {
   const text = (overrideText ?? inputText.value).trim();
   if (!text || streaming.value) return;
@@ -125,6 +131,7 @@ async function sendMessage(overrideText?: string) {
   }
   streaming.value = true;
   liveHint.value = "正在理解您的需求…";
+  activeAbortController = new AbortController();
 
   messages.value.push({
     id: `u-${Date.now()}`,
@@ -172,11 +179,21 @@ async function sendMessage(overrideText?: string) {
         liveHint.value = "";
         assistantMsg.content = `请求异常：${ev.message}`;
       }
-    });
+    }, activeAbortController.signal);
   } catch (err) {
     liveHint.value = "";
-    assistantMsg.content = `请求失败：${err instanceof Error ? err.message : String(err)}`;
+    const isAbort =
+      (err instanceof DOMException && err.name === "AbortError") ||
+      (err instanceof Error && err.name === "AbortError");
+    if (isAbort) {
+      if (!assistantMsg.content.trim()) {
+        assistantMsg.content = "已停止生成。";
+      }
+    } else {
+      assistantMsg.content = `请求失败：${err instanceof Error ? err.message : String(err)}`;
+    }
   } finally {
+    activeAbortController = null;
     streaming.value = false;
     liveHint.value = "";
     await scrollToBottom();
@@ -203,7 +220,13 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  window.addEventListener("beforeunload", stopStreaming);
   void refreshSidebar();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("beforeunload", stopStreaming);
+  stopStreaming();
 });
 </script>
 
@@ -382,8 +405,21 @@ onMounted(() => {
             :disabled="streaming"
             @keydown="handleKeydown"
           />
-          <button class="send-btn" :disabled="streaming || !inputText.trim()" @click="sendMessage()">
-            {{ streaming ? "回复中…" : "发送" }}
+          <button
+            v-if="streaming"
+            class="stop-btn"
+            type="button"
+            @click="stopStreaming"
+          >
+            停止生成
+          </button>
+          <button
+            v-else
+            class="send-btn"
+            :disabled="!inputText.trim()"
+            @click="sendMessage()"
+          >
+            发送
           </button>
         </footer>
       </div>

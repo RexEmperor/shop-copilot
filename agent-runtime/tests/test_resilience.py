@@ -49,6 +49,37 @@ def test_circuit_breaker_lifecycle_closed_open_half_open_and_recover():
     assert cb.allow_request() is True
 
 
+def test_circuit_breaker_ring_buffer_sliding_window_trips_on_flapping():
+    """间歇性抖动（未连续失败达标，但滑动窗口内失败率 >= 50%）也应触发熔断。"""
+    now = [200.0]
+    cb = CircuitBreaker(
+        failure_threshold=5,
+        window_size=6,
+        min_samples=5,
+        failure_rate_threshold=0.5,
+        recovery_timeout_s=20.0,
+        clock=lambda: now[0],
+    )
+    # 失败 2 次 -> 成功 1 次（连续失败清零，但环形数组仍保留历史失败）-> 再失败 2 次 => 4/5 = 80% >= 50%
+    cb.record_failure()
+    cb.record_failure()
+    cb.record_success()
+    assert cb.state == "CLOSED"
+    cb.record_failure()
+    assert cb.state == "CLOSED"
+    cb.record_failure()
+    assert cb.state == "OPEN"
+    assert cb.snapshot()["window_failure_rate"] == 0.8
+
+    # 冷却期满进入 HALF_OPEN 探测成功后，清空旧窗口防止立刻重熔断
+    now[0] = 225.0
+    assert cb.allow_request() is True
+    cb.record_success()
+    assert cb.state == "CLOSED"
+    assert cb.snapshot()["window_samples"] == 1
+    assert cb.snapshot()["window_failure_rate"] == 0.0
+
+
 def test_jitter_backoff_and_token_estimation_and_rule_fallback():
     b1 = compute_backoff_with_jitter(1, base_s=0.5, cap_s=4.0, rng=lambda lo, hi: lo)
     b2 = compute_backoff_with_jitter(4, base_s=0.5, cap_s=4.0, rng=lambda lo, hi: hi)

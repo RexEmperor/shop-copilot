@@ -1,4 +1,6 @@
 """Phase 5 S3 RocketMQ 异步事件接收、订单主动播报与单条商品增量向量同步单元测试。"""
+import pytest
+
 from app.events import AsyncEventProcessor
 
 
@@ -125,3 +127,84 @@ async def test_product_sync_event_incrementally_upserts_and_deletes_on_off_sale(
     assert r_off["action"] == "deleted" and r_off["deleted"] == 1
     assert "product:2" not in store.docs
     assert retriever.invalidated == 2
+
+
+@pytest.mark.asyncio
+async def test_product_sync_ignores_stale_version():
+    """乱序/重试到达的旧版本事件（version <= current_version）应被忽略，禁止旧数据覆盖新数据。"""
+    class FakeStore:
+        def __init__(self):
+            self.docs = {}
+
+        async def get_document_hash(self, doc_key: str):
+            d = self.docs.get(doc_key)
+            return d["hash"] if d else None
+
+        async def upsert_document_with_chunks(self, **kwargs):
+            key = kwargs["doc_key"]
+            action = "updated" if key in self.docs else "inserted"
+            self.docs[key] = {
+                "hash": kwargs["content_hash"],
+                "title": kwargs["title"],
+                "metadata": kwargs.get("metadata") or {},
+            }
+            return action
+
+        async def delete_document_by_key(self, doc_key: str):
+            return 1 if self.docs.pop(doc_key, None) is not None else 0
+
+    class FakeEmbedder:
+        def __init__(self):
+            self.calls = 0
+
+        async def embed_texts(self, texts: list[str]):
+            self.calls += len(texts)
+            return [[0.2] * 1024 for _ in texts]
+
+    class FakeRetriever:
+        def __init__(self):
+            self.invalidated = 0
+
+        def invalidate_bm25_cache(self):
+            self.invalidated += 1
+
+    store = FakeStore()
+    embedder = FakeEmbedder()
+    retriever = FakeRetriever()
+    proc = AsyncEventProcessor(
+        redis_client=None, vector_store=store, embedder=embedder, retriever=retriever
+    )
+
+    # 先消费高版本（例如 v=2000，价格 80 元）
+    r_new = await proc.handle_product_sync_event({
+        "eventId": "evt-prd-v2",
+        "productId": 3,
+        "action": "UPDATED",
+        "name": "无线鼠标 Pro",
+        "category": "数码",
+        "description": "静音微动",
+        "priceCents": 8000,
+        "stock": 50,
+        "status": 1,
+        "version": 2000,
+    })
+    assert r_new["action"] == "inserted"
+    assert embedder.calls == 1
+
+    # 迟到/重投的旧版本（v=1000，价格 100 元）-> 必须被拦截忽略
+    r_stale = await proc.handle_product_sync_event({
+        "eventId": "evt-prd-v1-late",
+        "productId": 3,
+        "action": "UPDATED",
+        "name": "无线鼠标 Pro",
+        "category": "数码",
+        "description": "静音微动",
+        "priceCents": 10000,
+        "stock": 50,
+        "status": 1,
+        "version": 1000,
+    })
+    assert r_stale["action"] == "ignored_stale"
+    assert r_stale["stale"] is True
+    assert embedder.calls == 1
+    assert store.docs["product:3"]["metadata"]["price_yuan"] == "80.00"

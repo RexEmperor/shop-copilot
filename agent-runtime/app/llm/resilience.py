@@ -15,21 +15,27 @@ class CircuitOpenError(RuntimeError):
 
 
 class CircuitBreaker:
-    """三态熔断器（CLOSED -> OPEN -> HALF_OPEN）。
+    """三态熔断器（CLOSED -> OPEN -> HALF_OPEN），结合连续失败阈值与固定长度环形数组滑动窗口。
 
-    - CLOSED: 正常放行；连续失败达到 failure_threshold 后切为 OPEN。
+    - CLOSED: 正常放行；当连续失败 >= failure_threshold，或滑动窗口内样本 >= min_samples 且失败率 >= failure_rate_threshold 时切为 OPEN。
     - OPEN: 直接快速拒绝，不打上游；经过 recovery_timeout_s 后转为 HALF_OPEN。
-    - HALF_OPEN: 仅放行 1 个探测请求；探测成功立刻复位 CLOSED，失败重新 OPEN。
+    - HALF_OPEN: 仅放行 1 个探测请求（非阻塞 Fail-Fast 拦截其余并发）；探测成功复位 CLOSED 并清空窗口，失败重新 OPEN。
     """
 
     def __init__(
         self,
         *,
         failure_threshold: int = 3,
+        window_size: int = 10,
+        min_samples: int = 5,
+        failure_rate_threshold: float = 0.5,
         recovery_timeout_s: float = 30.0,
         clock=time.monotonic,
     ):
         self.failure_threshold = max(1, int(failure_threshold))
+        self.window_size = max(1, int(window_size))
+        self.min_samples = max(1, min(int(min_samples), self.window_size))
+        self.failure_rate_threshold = min(1.0, max(0.05, float(failure_rate_threshold)))
         self.recovery_timeout_s = max(0.1, float(recovery_timeout_s))
         self._clock = clock
         self._state = "CLOSED"
@@ -37,6 +43,27 @@ class CircuitBreaker:
         self._opened_at = 0.0
         self._half_open_in_flight = False
         self._total_opened = 0
+        self._ring: list[bool | None] = [None] * self.window_size
+        self._cursor = 0
+        self._filled = 0
+        self._ring_failures = 0
+
+    def _record_ring(self, failed: bool) -> None:
+        old = self._ring[self._cursor]
+        if old is None:
+            self._filled += 1
+        elif old:
+            self._ring_failures -= 1
+        self._ring[self._cursor] = failed
+        if failed:
+            self._ring_failures += 1
+        self._cursor = (self._cursor + 1) % self.window_size
+
+    def _clear_ring(self) -> None:
+        self._ring = [None] * self.window_size
+        self._cursor = 0
+        self._filled = 0
+        self._ring_failures = 0
 
     @property
     def state(self) -> str:
@@ -54,16 +81,19 @@ class CircuitBreaker:
                 self._half_open_in_flight = True
                 return True
             return False
-        # HALF_OPEN: 同一时刻只允许一个探测请求通过，防并发穿透
+        # HALF_OPEN: 同一时刻只允许一个探测请求通过，其余并发直接 Fail-Fast
         if not self._half_open_in_flight:
             self._half_open_in_flight = True
             return True
         return False
 
     def record_success(self) -> None:
+        if self._state == "HALF_OPEN":
+            self._clear_ring()
         self._state = "CLOSED"
         self._consecutive_failures = 0
         self._half_open_in_flight = False
+        self._record_ring(False)
 
     def record_failure(self) -> None:
         now = self._clock()
@@ -75,7 +105,12 @@ class CircuitBreaker:
             return
 
         self._consecutive_failures += 1
-        if self._consecutive_failures >= self.failure_threshold:
+        self._record_ring(True)
+        ring_tripped = (
+            self._filled >= self.min_samples
+            and (self._ring_failures / self._filled) >= self.failure_rate_threshold
+        )
+        if self._consecutive_failures >= self.failure_threshold or ring_tripped:
             self._state = "OPEN"
             self._opened_at = now
             self._half_open_in_flight = False
@@ -86,12 +121,17 @@ class CircuitBreaker:
         self._consecutive_failures = 0
         self._opened_at = 0.0
         self._half_open_in_flight = False
+        self._clear_ring()
 
     def snapshot(self) -> dict[str, Any]:
+        rate = round(self._ring_failures / self._filled, 3) if self._filled else 0.0
         return {
             "state": self.state,
             "consecutive_failures": self._consecutive_failures,
             "failure_threshold": self.failure_threshold,
+            "window_size": self.window_size,
+            "window_samples": self._filled,
+            "window_failure_rate": rate,
             "recovery_timeout_s": self.recovery_timeout_s,
             "total_opened": self._total_opened,
         }

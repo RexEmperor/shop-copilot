@@ -48,6 +48,7 @@ class AsyncEventProcessor:
         self.dedup_ttl_s = dedup_ttl_s
         self._mem_dedup: dict[str, float] = {}
         self._mem_notifs: dict[int, list[dict[str, Any]]] = {}
+        self._mem_versions: dict[str, int] = {}
 
     def _get_store(self) -> RagVectorStore:
         if self._store is None:
@@ -152,14 +153,54 @@ class AsyncEventProcessor:
                 logger.warning("Redis clear notifications failed: %r", exc)
         return cleared
 
+    async def _get_doc_version(self, doc_key: str) -> int:
+        key = f"agent:event:version:{doc_key}"
+        if self._redis is not None:
+            try:
+                raw = await self._redis.get(key)
+                if raw is not None:
+                    return int(raw)
+            except Exception as exc:
+                logger.warning("Redis get doc version failed: %r", exc)
+        return self._mem_versions.get(doc_key, 0)
+
+    async def _set_doc_version(self, doc_key: str, version: int) -> None:
+        if version <= 0:
+            return
+        self._mem_versions[doc_key] = max(self._mem_versions.get(doc_key, 0), version)
+        key = f"agent:event:version:{doc_key}"
+        if self._redis is not None:
+            try:
+                await self._redis.set(key, str(version))
+            except Exception as exc:
+                logger.warning("Redis set doc version failed: %r", exc)
+
     async def handle_product_sync_event(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """响应商品新增/修改/上下架事件：仅针对单件商品增量重建或删除向量。"""
+        """响应商品新增/修改/上下架事件：仅针对单件商品增量重建或删除向量（含版本号防乱序）。"""
         event_id = str(payload.get("eventId") or "")
         if not await self._acquire_dedup(event_id):
             return {"accepted": True, "duplicate": True, "event_id": event_id}
 
         product_id = int(payload["productId"])
         doc_key = f"product:{product_id}"
+        incoming_version = int(payload.get("version") or 0)
+        if incoming_version > 0:
+            current_version = await self._get_doc_version(doc_key)
+            if incoming_version <= current_version:
+                logger.info(
+                    "Ignoring stale product event: doc_key=%s incoming_version=%s <= current_version=%s",
+                    doc_key,
+                    incoming_version,
+                    current_version,
+                )
+                return {
+                    "accepted": True,
+                    "duplicate": False,
+                    "stale": True,
+                    "action": "ignored_stale",
+                    "doc_key": doc_key,
+                }
+
         status = int(payload.get("status", 1))
         store = self._get_store()
         retriever = self._get_retriever()
@@ -167,6 +208,7 @@ class AsyncEventProcessor:
         if status != 1:
             deleted = await store.delete_document_by_key(doc_key)
             retriever.invalidate_bm25_cache()
+            await self._set_doc_version(doc_key, incoming_version)
             logger.info("Product vector removed on OFF_SALE: doc_key=%s deleted=%s", doc_key, deleted)
             return {"accepted": True, "duplicate": False, "action": "deleted", "doc_key": doc_key, "deleted": deleted}
 
@@ -182,6 +224,7 @@ class AsyncEventProcessor:
         content_hash = compute_content_hash(md_text)
         existing_hash = await store.get_document_hash(doc_key)
         if existing_hash == content_hash:
+            await self._set_doc_version(doc_key, incoming_version)
             return {"accepted": True, "duplicate": False, "action": "skipped", "doc_key": doc_key}
 
         chunks = chunk_markdown(
@@ -200,9 +243,10 @@ class AsyncEventProcessor:
             content_hash=content_hash,
             chunks=chunks,
             embeddings=embeddings,
-            metadata={"product_id": product_id, "price_yuan": price_yuan},
+            metadata={"product_id": product_id, "price_yuan": price_yuan, "version": incoming_version},
         )
         retriever.invalidate_bm25_cache()
+        await self._set_doc_version(doc_key, incoming_version)
         logger.info("Product vector incrementally synced: doc_key=%s action=%s", doc_key, action)
         return {"accepted": True, "duplicate": False, "action": action, "doc_key": doc_key}
 

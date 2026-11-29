@@ -213,6 +213,7 @@ class ProductChangedEventRequest(BaseModel):
     stock: int = 0
     status: int = 1
     occurredAt: str = ""
+    version: int = 0
 
 
 @app.post("/api/internal/events/order-status")

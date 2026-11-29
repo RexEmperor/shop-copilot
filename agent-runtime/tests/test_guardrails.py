@@ -1,6 +1,8 @@
 """Phase 5 S2 安全护栏与资金二次确认攻防单元测试（零外部依赖）。"""
 import json
 
+import pytest
+
 from app.graph import workers, workflow
 from app.guardrails.confirmation import ConfirmationManager, classify_confirmation_reply
 from app.guardrails.security import check_input_safety, sanitize_output
@@ -202,3 +204,60 @@ async def test_create_aftersale_two_step_confirmation_cancel_and_idempotency(mon
     r_dup = await workflow.run_graph(sid, "确认提交", llm_client=FakeRefundLLM())
     assert "幂等防重" in r_dup["content"]
     assert len(java_write_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_create_aftersale_releases_idempotency_on_failure(monkeypatch):
+    """建单中途异常或业务拒绝时释放幂等锁，避免用户被锁死到 TTL 过期。"""
+    mgr = ConfirmationManager(redis_client=None)
+    monkeypatch.setattr(workflow, "confirmation_manager", mgr)
+
+    async def _nop_history(*_args, **_kwargs):
+        return []
+
+    async def _nop_append(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(workflow, "get_history", _nop_history)
+    monkeypatch.setattr(workflow, "append_message", _nop_append)
+
+    calls = 0
+
+    async def _flaky_execute_tool(name, args, ctx):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("MCP timeout")
+        if calls == 2:
+            return json.dumps({"success": False, "message": "订单状态暂不支持售后"}, ensure_ascii=False)
+        return json.dumps(
+            {"success": True, "data": {"ticketNo": "AS202611290001", "refundYuan": "99.00"}},
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr(workflow, "execute_tool", _flaky_execute_tool)
+
+    sid = "confirm-fail-01"
+    args = {"orderNo": "SO202611290001", "type": 1, "reason": "不想要了"}
+
+    # 第 1 次：抛异常 -> 应释放幂等锁
+    await mgr.create_pending(sid, "create_aftersale", args)
+    r1 = await workflow.run_graph(sid, "确认提交")
+    assert "已自动释放提交锁" in r1["content"]
+
+    # 第 2 次：业务拒绝（success=False） -> 也应释放幂等锁
+    await mgr.create_pending(sid, "create_aftersale", args)
+    r2 = await workflow.run_graph(sid, "确认提交")
+    assert "业务规则拦截" in r2["content"]
+
+    # 第 3 次：重试成功 -> 真正建单并锁定幂等结果
+    await mgr.create_pending(sid, "create_aftersale", args)
+    r3 = await workflow.run_graph(sid, "确认提交")
+    assert "AS202611290001" in r3["content"]
+    assert calls == 3
+
+    # 第 4 次：成功后再重放 -> 幂等防重生效
+    await mgr.create_pending(sid, "create_aftersale", args)
+    r4 = await workflow.run_graph(sid, "确认提交")
+    assert "幂等防重" in r4["content"]
+    assert calls == 3

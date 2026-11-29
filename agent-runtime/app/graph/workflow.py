@@ -191,11 +191,40 @@ async def _check_pre_graph_interceptors(session_id: str, user_message: str) -> d
                     "pending_confirmation": None,
                     "usage": {},
                 }
-            raw_out = await execute_tool(
-                pending["tool"], pending["args"], {"session_id": session_id}
-            )
+            try:
+                raw_out = await execute_tool(
+                    pending["tool"], pending["args"], {"session_id": session_id}
+                )
+            except Exception as exc:
+                await confirmation_manager.release_idempotency(idem_key)
+                return {
+                    "content": (
+                        f"提交订单 {pending['summary'].get('orderNo', '')} 的售后申请时服务暂时异常（{exc}），"
+                        "已自动释放提交锁，请稍后重试或回复“转人工”处理。"
+                    ),
+                    "route": "confirmation",
+                    "plan": [],
+                    "agents_used": ["confirmation"],
+                    "citations": [],
+                    "tool_rounds": 1,
+                    "handoff_requested": False,
+                    "degraded": False,
+                    "blocked_by_guardrail": None,
+                    "pending_confirmation": None,
+                    "usage": {},
+                }
+
             reply = _format_confirmed_tool_reply(pending["tool"], pending["summary"], raw_out)
-            await confirmation_manager.save_executed_result(idem_key, reply)
+            try:
+                parsed_out = json.loads(raw_out)
+                succeeded = bool(isinstance(parsed_out, dict) and parsed_out.get("success"))
+            except json.JSONDecodeError:
+                succeeded = False
+
+            if succeeded:
+                await confirmation_manager.save_executed_result(idem_key, reply)
+            else:
+                await confirmation_manager.release_idempotency(idem_key)
             return {
                 "content": reply,
                 "route": "confirmation",

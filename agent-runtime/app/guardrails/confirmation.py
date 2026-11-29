@@ -169,6 +169,15 @@ class ConfirmationManager:
             except Exception as exc:
                 logger.warning("Redis save idempotency result failed: %r", exc)
 
+    async def release_idempotency(self, idempotency_key: str) -> None:
+        """建单明确失败/异常未落库时释放幂等锁，避免用户被锁死到 TTL 过期。"""
+        self._mem_executed.pop(idempotency_key, None)
+        if self._redis is not None:
+            try:
+                await self._redis.delete(self._idem_key(idempotency_key))
+            except Exception as exc:
+                logger.warning("Redis release idempotency failed: %r", exc)
+
     def clear_memory(self) -> None:
         """测试清理用。"""
         self._mem_pending.clear()

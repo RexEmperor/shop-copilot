@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)" />
+  <!-- 购物袋主体 -->
+  <path
+    d="M18 24h28l-2.4 23.2A4 4 0 0 1 39.6 51H24.4a4 4 0 0 1-4-3.8L18 24Z"
+    fill="#FFFFFF"
+    fill-opacity="0.96"
+  />
+  <!-- 购物袋提手 -->
+  <path
+    d="M24 24v-4a8 8 0 0 1 16 0v4"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+  <!-- AI 星芒 -->
+  <path
+    d="M32 30l1.9 4.6L38.5 36.5l-4.6 1.9L32 43l-1.9-4.6-4.6-1.9 4.6-1.9L32 30Z"
+    fill="#2563EB"
+  />
+</svg>

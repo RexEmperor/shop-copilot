@@ -56,4 +56,7 @@ jobs:
           tests/test_rag_tools.py
           tests/test_eval_v0.py
           tests/test_eval_v1.py
+          tests/test_eval_hub.py
+          tests/test_semantic_cache.py
+          tests/test_stream_cancel.py
           -q

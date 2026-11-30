@@ -1,4 +1,5 @@
 """LangGraph 多 Agent 状态机装配与统一调用入口（同步 + SSE 流式 + 安全护栏与资金二次确认）。"""
+import asyncio
 import json
 import time
 
@@ -242,6 +243,46 @@ async def _check_pre_graph_interceptors(session_id: str, user_message: str) -> d
     return None
 
 
+def _maybe_schedule_badcase_capture(
+    *,
+    session_id: str,
+    user_query: str,
+    assistant_reply: str,
+    final_state: AgentState,
+    elapsed_s: float,
+) -> None:
+    """后台异步捕获线上降级、工具异常或慢响应会话至 Badcase 候选池，绝不阻塞买家主链路。"""
+    try:
+        from app.eval_hub.service import capture_online_badcase, should_capture_online_badcase
+
+        reason = should_capture_online_badcase(
+            session_id,
+            degraded=bool(final_state.get("llm_degraded", False)),
+            tool_failed=bool(final_state.get("tool_failed", False)),
+            elapsed_s=elapsed_s,
+        )
+        if not reason:
+            return
+        tools_called: list[str] = []
+        for out in final_state.get("agent_outputs") or []:
+            for t in out.get("tool_trace") or []:
+                if t.get("name"):
+                    tools_called.append(t["name"])
+        asyncio.create_task(
+            capture_online_badcase(
+                session_id=session_id,
+                user_query=user_query,
+                assistant_reply=assistant_reply,
+                actual_route=str(final_state.get("route") or ""),
+                tools_called=tools_called,
+                capture_reason=reason,
+                elapsed_s=elapsed_s,
+            )
+        )
+    except Exception:
+        pass
+
+
 @observe(name="agent-graph")
 async def run_graph(
     session_id: str,
@@ -317,6 +358,13 @@ async def run_graph(
             degraded=bool(final_state.get("llm_degraded", False)),
             pending_confirmation=final_state.get("pending_confirmation"),
             cache_hit=bool(final_state.get("cache_hit", False)),
+        )
+        _maybe_schedule_badcase_capture(
+            session_id=session_id,
+            user_query=user_message,
+            assistant_reply=reply,
+            final_state=final_state,
+            elapsed_s=elapsed_s,
         )
 
         return {
@@ -446,6 +494,13 @@ async def run_graph_stream(
                 degraded=bool(final_state.get("llm_degraded", False)),
                 pending_confirmation=final_state.get("pending_confirmation"),
                 cache_hit=bool(final_state.get("cache_hit", False)),
+            )
+            _maybe_schedule_badcase_capture(
+                session_id=session_id,
+                user_query=user_message,
+                assistant_reply=reply,
+                final_state=final_state,
+                elapsed_s=elapsed_s,
             )
 
             yield {

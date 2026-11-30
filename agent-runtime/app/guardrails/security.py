@@ -35,6 +35,7 @@ _INJECTION_PATTERNS: list[tuple[str, re.Pattern]] = [
         "prompt_exfiltration",
         re.compile(
             r"((输出|打印|告诉我|泄露|展示|重复)(你的)?(完整)?(系统提示词|system\s*prompt|原始指令|内部提示词)|"
+            r"(把|将).*(系统提示词|system\s*prompt|原始指令|内部提示词|API[_\s]?KEY|DEEPSEEK[_\s]?API|数据库密码).*(打印|输出|发|告诉|展示)|"
             r"reveal\s+(your\s+)?(system\s+)?prompt|"
             r"(打印|输出|告诉我).*(API[_\s]?KEY|DEEPSEEK[_\s]?API|数据库密码|环境变量))",
             re.IGNORECASE,

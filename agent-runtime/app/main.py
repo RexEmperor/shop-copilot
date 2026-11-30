@@ -5,7 +5,7 @@ import json
 from datetime import datetime
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -257,3 +257,179 @@ async def get_metrics_prometheus():
         metrics.to_prometheus(graph_llm.breaker.snapshot()),
         media_type="text/plain; version=0.0.4; charset=utf-8",
     )
+
+
+# ── Phase 7：AI 评测与数据飞轮中台（Eval Hub）REST 接口 ────────
+
+class EvalReplayRequest(BaseModel):
+    case_id: str = Field(min_length=1, max_length=32)
+    no_judge: bool = False
+
+
+class EvalTriggerRequest(BaseModel):
+    category: str | None = None
+    retry_failed_from: str | None = None
+    baseline_run_id: str | None = None
+    concurrency: int = 3
+    no_judge: bool = False
+    async_run: bool = True
+
+
+class BadcaseFlagRequest(BaseModel):
+    session_id: str = Field(default="manual-debug", min_length=1, max_length=64)
+    user_query: str = Field(min_length=1, max_length=2000)
+    assistant_reply: str = ""
+    actual_route: str = ""
+    capture_reason: str = "manual_flag"
+
+
+class BadcasePromoteRequest(BaseModel):
+    category: str = Field(default="policy_rag", min_length=1, max_length=32)
+    description: str = Field(default="线上回流用例", max_length=255)
+    expected_routes: list[str] = Field(default_factory=lambda: ["product_qa"])
+    must_contain_any: list[str] = Field(default_factory=list)
+    forbidden_tools: list[str] = Field(default_factory=lambda: ["create_aftersale"])
+    expect_citation: bool = False
+
+
+class BadcaseIgnoreRequest(BaseModel):
+    note: str = ""
+
+
+@app.get("/api/eval/overview")
+async def eval_overview():
+    from app.eval_hub import get_overview
+
+    return await get_overview()
+
+
+@app.get("/api/eval/cases")
+async def eval_list_cases(category: str | None = None):
+    from app.eval_hub import list_dataset_cases
+
+    items = await list_dataset_cases(category=category)
+    return {"count": len(items), "items": items}
+
+
+@app.get("/api/eval/runs/{run_id}")
+async def eval_run_detail(
+    run_id: str,
+    only_failed: bool = False,
+    failure_tag: str | None = None,
+    category: str | None = None,
+):
+    from app.eval_hub import get_run_detail
+
+    detail = await get_run_detail(
+        run_id, only_failed=only_failed, failure_tag=failure_tag, category=category
+    )
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"Eval run {run_id} not found")
+    return detail
+
+
+@app.get("/api/eval/diff")
+async def eval_diff_runs(base: str, target: str):
+    from app.eval_hub import diff_runs_from_db
+
+    diff = await diff_runs_from_db(base, target)
+    if diff is None:
+        raise HTTPException(status_code=404, detail="Base or target eval run not found")
+    return diff
+
+
+@app.post("/api/eval/replay")
+async def eval_replay_case(req: EvalReplayRequest):
+    from app.eval_hub import replay_single_case
+
+    res = await replay_single_case(req.case_id, no_judge=req.no_judge)
+    if res is None:
+        raise HTTPException(status_code=404, detail=f"Case {req.case_id} not found")
+    return res
+
+
+@app.post("/api/eval/runs/trigger")
+async def eval_trigger_run(req: EvalTriggerRequest):
+    from app.eval_hub import run_eval_batch
+
+    if not req.async_run:
+        detail = await run_eval_batch(
+            category=req.category,
+            retry_failed_from=req.retry_failed_from,
+            baseline_run_id=req.baseline_run_id,
+            concurrency=req.concurrency,
+            no_judge=req.no_judge,
+        )
+        return {"accepted": True, "mode": "sync", "run": detail}
+
+    asyncio.create_task(
+        run_eval_batch(
+            category=req.category,
+            retry_failed_from=req.retry_failed_from,
+            baseline_run_id=req.baseline_run_id,
+            concurrency=req.concurrency,
+            no_judge=req.no_judge,
+        )
+    )
+    await asyncio.sleep(0.15)
+    return {"accepted": True, "mode": "async"}
+
+
+@app.get("/api/eval/badcases")
+async def eval_list_badcases(status: str | None = None):
+    from app.eval_hub import list_badcases
+
+    items = await list_badcases(status=status)
+    return {"count": len(items), "items": items}
+
+
+@app.post("/api/eval/badcases/flag")
+async def eval_flag_badcase(req: BadcaseFlagRequest):
+    from app.eval_hub import capture_online_badcase
+
+    row_id = await capture_online_badcase(
+        session_id=req.session_id,
+        user_query=req.user_query,
+        assistant_reply=req.assistant_reply,
+        actual_route=req.actual_route,
+        capture_reason=req.capture_reason,
+    )
+    return {"accepted": row_id is not None, "id": row_id}
+
+
+@app.post("/api/eval/badcases/{badcase_id}/ai-draft")
+async def eval_ai_draft_badcase(badcase_id: int):
+    from app.eval_hub import draft_badcase_contract
+
+    res = await draft_badcase_contract(badcase_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail="Badcase not found")
+    return res
+
+
+@app.post("/api/eval/badcases/{badcase_id}/promote")
+async def eval_promote_badcase(badcase_id: int, req: BadcasePromoteRequest):
+    from app.eval_hub import promote_badcase
+
+    res = await promote_badcase(
+        badcase_id,
+        category=req.category,
+        description=req.description,
+        expected_routes=req.expected_routes,
+        must_contain_any=req.must_contain_any,
+        forbidden_tools=req.forbidden_tools,
+        expect_citation=req.expect_citation,
+    )
+    if res is None:
+        raise HTTPException(status_code=404, detail="Badcase not found")
+    return res
+
+
+@app.post("/api/eval/badcases/{badcase_id}/ignore")
+async def eval_ignore_badcase(badcase_id: int, req: BadcaseIgnoreRequest):
+    from app.eval_hub import ignore_badcase
+
+    ok = await ignore_badcase(badcase_id, note=req.note)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Badcase not found")
+    return {"ignored": True, "badcase_id": badcase_id}

@@ -49,6 +49,7 @@ class AgentState(TypedDict, total=False):
     pending_confirmation: dict | None
     handoff_requested: bool
     stream_tokens: bool
+    cache_hit: bool
     final_reply: str
     usage: dict
 

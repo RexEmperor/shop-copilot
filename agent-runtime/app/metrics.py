@@ -12,6 +12,7 @@ class RuntimeMetrics:
         self.guardrail_blocked_total = 0
         self.confirmation_required_total = 0
         self.confirmation_executed_total = 0
+        self.semantic_cache_hits_total = 0
         self.tokens_total = 0
         self.latency_sum_s = 0.0
         self.route_counts: Counter[str] = Counter()
@@ -27,6 +28,7 @@ class RuntimeMetrics:
         blocked_by_guardrail: str | None = None,
         pending_confirmation: dict[str, Any] | None = None,
         executed_confirmation: bool = False,
+        cache_hit: bool = False,
     ) -> None:
         self.requests_total += 1
         self.route_counts[route or "unknown"] += 1
@@ -41,6 +43,8 @@ class RuntimeMetrics:
             self.confirmation_required_total += 1
         if executed_confirmation:
             self.confirmation_executed_total += 1
+        if cache_hit:
+            self.semantic_cache_hits_total += 1
 
     def snapshot(self, breaker_snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
         avg_latency = round(self.latency_sum_s / self.requests_total, 3) if self.requests_total else 0.0
@@ -51,6 +55,7 @@ class RuntimeMetrics:
             "guardrail_blocked_total": self.guardrail_blocked_total,
             "confirmation_required_total": self.confirmation_required_total,
             "confirmation_executed_total": self.confirmation_executed_total,
+            "semantic_cache_hits_total": self.semantic_cache_hits_total,
             "tokens_total": self.tokens_total,
             "avg_latency_s": avg_latency,
             "route_counts": dict(self.route_counts),
@@ -78,6 +83,9 @@ class RuntimeMetrics:
             "# HELP shop_copilot_confirmation_executed_total Total confirmed high-risk writes executed",
             "# TYPE shop_copilot_confirmation_executed_total counter",
             f"shop_copilot_confirmation_executed_total {snap['confirmation_executed_total']}",
+            "# HELP shop_copilot_semantic_cache_hits_total Total product QA requests served by semantic cache",
+            "# TYPE shop_copilot_semantic_cache_hits_total counter",
+            f"shop_copilot_semantic_cache_hits_total {snap['semantic_cache_hits_total']}",
             "# HELP shop_copilot_llm_tokens_total Total LLM tokens consumed",
             "# TYPE shop_copilot_llm_tokens_total counter",
             f"shop_copilot_llm_tokens_total {snap['tokens_total']}",
@@ -99,6 +107,7 @@ class RuntimeMetrics:
         self.guardrail_blocked_total = 0
         self.confirmation_required_total = 0
         self.confirmation_executed_total = 0
+        self.semantic_cache_hits_total = 0
         self.tokens_total = 0
         self.latency_sum_s = 0.0
         self.route_counts.clear()

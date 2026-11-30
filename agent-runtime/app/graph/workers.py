@@ -20,6 +20,7 @@ from app.llm.resilience import rule_based_fallback_reply
 from app.guardrails.confirmation import HIGH_RISK_WRITE_TOOLS, confirmation_manager
 from app.mcp_client import mcp_client
 from app.prompts import load_prompt
+from app.rag.semantic_cache import semantic_cache
 from app.tools import all_schemas, execute
 
 logger = logging.getLogger("graph.workers")
@@ -194,6 +195,50 @@ async def run_worker_node(role: str, state: AgentState, llm: DeepSeekClient) -> 
     # 仅单域直出时实时吐字；跨域协作时由最后的 synthesize 节点统一流式吐字
     stream_this_worker = bool(state.get("stream_tokens")) and len(plan) == 1
 
+    # 语义缓存拦截：仅对无状态、单域、无上下文指代的规则问答（product_qa）开启
+    can_use_semantic_cache = (
+        role == "product_qa"
+        and len(plan) == 1
+        and semantic_cache.is_cacheable_query(state["user_message"])
+    )
+    if can_use_semantic_cache:
+        cached = await semantic_cache.lookup(state["user_message"])
+        if cached is not None:
+            cached_citations = cached.get("citations") or []
+            cached_answer = cached.get("answer") or ""
+            if cached_citations:
+                emit_event({"type": "citations", "agent": role, "citations": cached_citations})
+            if stream_this_worker and cached_answer:
+                emit_event({"type": "delta", "content": cached_answer})
+            emit_event({
+                "type": "agent_status",
+                "agent": role,
+                "label": label,
+                "status": "done",
+                "failed": False,
+                "cache_hit": True,
+            })
+            outputs = list(state.get("agent_outputs") or [])
+            outputs.append({
+                "agent": "semantic_cache",
+                "reply": cached_answer,
+                "tool_trace": [],
+                "failed": False,
+            })
+            next_index = int(state.get("step_index", 0)) + 1
+            return {
+                "agent_outputs": outputs,
+                "citations": cached_citations,
+                "pending_confirmation": pending_confirmation,
+                "step_index": next_index,
+                "tool_rounds": tool_rounds,
+                "tool_failed": False,
+                "failed_agent": None,
+                "cache_hit": True,
+                "usage": usage,
+                "final_reply": cached_answer,
+            }
+
     for _ in range(MAX_WORKER_TOOL_ROUNDS):
         try:
             result = await _chat_maybe_stream(
@@ -348,6 +393,8 @@ async def run_worker_node(role: str, state: AgentState, llm: DeepSeekClient) -> 
     }
     if not tool_failed and next_index >= len(plan) and len(outputs) == 1:
         patch["final_reply"] = reply
+        if can_use_semantic_cache and reply and citations:
+            await semantic_cache.store(state["user_message"], reply, citations)
     return patch
 
 

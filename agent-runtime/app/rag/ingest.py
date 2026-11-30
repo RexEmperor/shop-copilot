@@ -145,6 +145,13 @@ async def ingest_policies(
         counts[status] += 1
 
     counts["deleted"] = await store.delete_stale_documents("policy", active_keys)
+    if counts["inserted"] or counts["updated"] or counts["deleted"]:
+        try:
+            from app.rag.semantic_cache import semantic_cache
+
+            await semantic_cache.invalidate()
+        except Exception:
+            pass
     return counts
 
 

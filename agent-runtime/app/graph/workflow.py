@@ -316,6 +316,7 @@ async def run_graph(
             usage=usage,
             degraded=bool(final_state.get("llm_degraded", False)),
             pending_confirmation=final_state.get("pending_confirmation"),
+            cache_hit=bool(final_state.get("cache_hit", False)),
         )
 
         return {
@@ -329,6 +330,7 @@ async def run_graph(
             "degraded": bool(final_state.get("llm_degraded", False)),
             "blocked_by_guardrail": None,
             "pending_confirmation": final_state.get("pending_confirmation"),
+            "cache_hit": bool(final_state.get("cache_hit", False)),
             "elapsed_s": elapsed_s,
             "usage": usage,
         }
@@ -443,6 +445,7 @@ async def run_graph_stream(
                 usage=usage,
                 degraded=bool(final_state.get("llm_degraded", False)),
                 pending_confirmation=final_state.get("pending_confirmation"),
+                cache_hit=bool(final_state.get("cache_hit", False)),
             )
 
             yield {
@@ -457,6 +460,7 @@ async def run_graph_stream(
                 "degraded": bool(final_state.get("llm_degraded", False)),
                 "blocked_by_guardrail": None,
                 "pending_confirmation": final_state.get("pending_confirmation"),
+                "cache_hit": bool(final_state.get("cache_hit", False)),
                 "usage": usage,
                 "elapsed_s": elapsed_s,
             }

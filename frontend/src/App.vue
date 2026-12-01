@@ -3,19 +3,31 @@ import { marked } from "marked";
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   ackNotifications,
+  clearUserMemories,
   fetchNotifications,
   fetchSessionMessages,
   fetchSessions,
+  fetchUserMemories,
   streamAgentChat,
 } from "./api/client";
 import type {
   ChatMessageItem,
   NotificationItem,
   SessionSummary,
+  UserMemoryItem,
 } from "./types/chat";
 
 function createSessionId(): string {
   return `web-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function getOrCreateUserId(): string {
+  const key = "shop_copilot_user_id";
+  const existing = localStorage.getItem(key);
+  if (existing) return existing;
+  const created = `u-${Math.random().toString(36).slice(2, 10)}`;
+  localStorage.setItem(key, created);
+  return created;
 }
 
 const WELCOME_CARDS = [
@@ -66,9 +78,12 @@ const TOOL_FRIENDLY_STATUS: Record<string, string> = {
 };
 
 const sessionId = ref<string>(createSessionId());
+const userId = ref<string>(getOrCreateUserId());
 const sessions = ref<SessionSummary[]>([]);
 const messages = ref<ChatMessageItem[]>([]);
 const notifications = ref<NotificationItem[]>([]);
+const showMemoryModal = ref(false);
+const userMemories = ref<UserMemoryItem[]>([]);
 const inputText = ref("");
 const streaming = ref(false);
 const liveHint = ref("");
@@ -83,6 +98,16 @@ async function scrollToBottom() {
   if (msgContainer.value) {
     msgContainer.value.scrollTop = msgContainer.value.scrollHeight;
   }
+}
+
+async function openMemoryModal() {
+  userMemories.value = await fetchUserMemories(userId.value);
+  showMemoryModal.value = true;
+}
+
+async function handleClearMemories() {
+  await clearUserMemories(userId.value);
+  userMemories.value = [];
 }
 
 async function refreshSidebar() {
@@ -152,7 +177,9 @@ async function sendMessage(overrideText?: string) {
 
   try {
     await streamAgentChat(sessionId.value, text, async (ev) => {
-      if (ev.type === "tool_status") {
+      if (ev.type === "memory_recalled") {
+        assistantMsg.memoryRecalledCount = ev.count;
+      } else if (ev.type === "tool_status") {
         assistantMsg.content = "";
         liveHint.value = TOOL_FRIENDLY_STATUS[ev.name] || "正在为您查询信息…";
       } else if (ev.type === "citations" && ev.citations.length) {
@@ -179,7 +206,7 @@ async function sendMessage(overrideText?: string) {
         liveHint.value = "";
         assistantMsg.content = `请求异常：${ev.message}`;
       }
-    }, activeAbortController.signal);
+    }, activeAbortController.signal, userId.value);
   } catch (err) {
     liveHint.value = "";
     const isAbort =
@@ -288,7 +315,38 @@ onBeforeUnmount(() => {
             在线服务中
           </span>
         </div>
+        <button class="ghost-btn" @click="openMemoryModal">🧠 记忆偏好</button>
       </header>
+
+      <!-- 记忆偏好查看弹窗 -->
+      <div v-if="showMemoryModal" class="memory-modal-mask" @click.self="showMemoryModal = false">
+        <div class="memory-modal">
+          <div class="memory-modal-head">
+            <strong>🧠 跨会话长期偏好记忆</strong>
+            <button class="ghost-btn" @click="showMemoryModal = false">关闭</button>
+          </div>
+          <p class="memory-modal-sub">匿名访客标识：<code>{{ userId }}</code>（新开对话自动继承以下偏好）</p>
+          <div v-if="userMemories.length === 0" class="memory-empty">
+            暂无沉淀的长期偏好。在导购对话中告知预算、送礼对象或排斥项后将自动记录。
+          </div>
+          <div v-else class="memory-list">
+            <div v-for="item in userMemories" :key="item.key" class="memory-item">
+              <span class="memory-label">{{ item.label }}</span>
+              <span class="memory-val">{{ item.value }}</span>
+            </div>
+          </div>
+          <div class="memory-modal-foot">
+            <button
+              v-if="userMemories.length > 0"
+              class="ghost-btn"
+              style="color: #dc2626"
+              @click="handleClearMemories"
+            >
+              清空全部偏好
+            </button>
+          </div>
+        </div>
+      </div>
 
       <!-- 订单状态主动通知横幅 -->
       <div v-if="notifications.length > 0" class="notif-banner">
@@ -329,6 +387,9 @@ onBeforeUnmount(() => {
             <div class="msg-body">
               <div class="msg-sender">
                 {{ m.role === "assistant" ? "智购助手" : "我" }}
+                <span v-if="m.memoryRecalledCount" class="memory-badge">
+                  🧠 已结合 {{ m.memoryRecalledCount }} 项历史偏好
+                </span>
               </div>
 
               <div v-if="m.role === 'assistant'" class="bubble">

@@ -52,3 +52,13 @@ CORS_ORIGINS = [
 SEMANTIC_CACHE_ENABLED = os.environ.get("SEMANTIC_CACHE_ENABLED", "true").lower() == "true"
 SEMANTIC_CACHE_THRESHOLD = float(os.environ.get("SEMANTIC_CACHE_THRESHOLD", "0.94"))
 SEMANTIC_CACHE_TTL_S = float(os.environ.get("SEMANTIC_CACHE_TTL_S", "3600"))
+
+# 双层记忆与上下文工程配置
+MEMORY_ENABLED = os.environ.get("MEMORY_ENABLED", "true").lower() == "true"
+MEMORY_SUMMARY_TRIGGER_MSGS = int(os.environ.get("MEMORY_SUMMARY_TRIGGER_MSGS", "12"))
+MEMORY_SUMMARY_STEP_MSGS = int(os.environ.get("MEMORY_SUMMARY_STEP_MSGS", "6"))
+MEMORY_RECENT_RAW_MSGS = int(os.environ.get("MEMORY_RECENT_RAW_MSGS", "6"))
+MEMORY_SUMMARY_MAX_CHARS = int(os.environ.get("MEMORY_SUMMARY_MAX_CHARS", "260"))
+MEMORY_MAX_USER_PREFS = int(os.environ.get("MEMORY_MAX_USER_PREFS", "6"))
+MEMORY_SUMMARY_TTL_S = int(os.environ.get("MEMORY_SUMMARY_TTL_S", str(7 * 86400)))
+HARNESS_TOOL_MAX_CHARS = int(os.environ.get("HARNESS_TOOL_MAX_CHARS", "3500"))

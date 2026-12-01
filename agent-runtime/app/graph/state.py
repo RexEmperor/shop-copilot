@@ -33,8 +33,10 @@ ROLE_TOOL_ALLOWLIST: dict[str, set[str]] = {
 
 class AgentState(TypedDict, total=False):
     session_id: str
+    user_id: str | None
     user_message: str
     history: list[dict]
+    memory_context: dict
     route: str
     route_reason: str
     plan: list[str]

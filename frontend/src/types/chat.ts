@@ -14,11 +14,21 @@ export interface ConfirmationSummary {
   reason?: string;
 }
 
+export interface UserMemoryItem {
+  key: string;
+  label: string;
+  value: string;
+  confidence: number;
+  source_session_id?: string;
+  updated_at?: string;
+}
+
 export interface ChatMessageItem {
   id: string;
   role: "user" | "assistant";
   content: string;
   citations?: CitationItem[];
+  memoryRecalledCount?: number;
   confirmation?: {
     confirm_id: string;
     summary: ConfirmationSummary;
@@ -74,6 +84,7 @@ export interface MetricsSnapshot {
 }
 
 export type StreamEvent =
+  | { type: "memory_recalled"; count: number; items: Array<{ label: string; value: string }> }
   | { type: "route"; route: string; plan?: string[]; reason?: string }
   | { type: "agent_status"; agent: string; label?: string; status: string; failed?: boolean }
   | { type: "tool_status"; agent?: string; name: string; args?: Record<string, unknown> }

@@ -19,8 +19,14 @@ from app.llm.client import DeepSeekClient
 from app.llm.resilience import rule_based_fallback_reply
 from app.guardrails.confirmation import HIGH_RISK_WRITE_TOOLS, confirmation_manager
 from app.mcp_client import mcp_client
+from app.memory.service import format_memory_block_for_role
 from app.prompts import load_prompt
 from app.rag.semantic_cache import semantic_cache
+from app.runtime.harness import (
+    compact_tool_output_for_llm,
+    execute_tool_calls_batch,
+    is_parallel_safe_batch,
+)
 from app.tools import all_schemas, execute
 
 logger = logging.getLogger("graph.workers")
@@ -151,6 +157,9 @@ async def _chat_maybe_stream(
 
 def _build_worker_messages(role: str, state: AgentState) -> list[dict]:
     system_prompt = load_prompt(role, config.PROMPT_VERSION)
+    mem_block = format_memory_block_for_role(role, state.get("memory_context"))
+    if mem_block:
+        system_prompt = f"{system_prompt}\n\n{mem_block}"
     prior_outputs = state.get("agent_outputs") or []
     if prior_outputs:
         summary_lines = [
@@ -282,44 +291,61 @@ async def run_worker_node(role: str, state: AgentState, llm: DeepSeekClient) -> 
                 "name": call["name"],
                 "args": call["args"],
             })
-            if call["name"] in HIGH_RISK_WRITE_TOOLS:
-                # 资金类高危写操作代码级强拦截：暂存参数并要求用户明确二次确认
-                pending = await confirmation_manager.create_pending(
-                    state["session_id"], call["name"], call["args"]
-                )
-                pending_confirmation = pending
-                emit_event({
-                    "type": "confirmation_required",
-                    "agent": role,
-                    "confirm_id": pending["confirm_id"],
-                    "summary": pending["summary"],
-                })
-                output = json.dumps(
-                    {
-                        "success": True,
-                        "code": 202,
-                        "requires_confirmation": True,
+
+        batch_results: list[tuple[dict, str]] = []
+        if is_parallel_safe_batch(tool_calls):
+            emit_event({
+                "type": "parallel_batch",
+                "agent": role,
+                "tools": [c["name"] for c in tool_calls],
+                "count": len(tool_calls),
+            })
+            batch_results, _ = await execute_tool_calls_batch(
+                tool_calls, context={"session_id": state["session_id"]}
+            )
+        else:
+            for call in tool_calls:
+                if call["name"] in HIGH_RISK_WRITE_TOOLS:
+                    # 资金类高危写操作代码级强拦截：暂存参数并要求用户明确二次确认
+                    pending = await confirmation_manager.create_pending(
+                        state["session_id"], call["name"], call["args"]
+                    )
+                    pending_confirmation = pending
+                    emit_event({
+                        "type": "confirmation_required",
+                        "agent": role,
                         "confirm_id": pending["confirm_id"],
                         "summary": pending["summary"],
-                        "message": (
-                            "【资金操作二次确认拦截】系统已暂停直接提交售后申请。"
-                            "请向用户清晰核对以上订单号、售后类型与原因，并明确请用户回复"
-                            "“确认提交”完成申请，或回复“取消”放弃操作。"
-                        ),
-                    },
-                    ensure_ascii=False,
-                )
-            else:
-                output = await execute(
-                    call["name"], call["args"], context={"session_id": state["session_id"]}
-                )
+                    })
+                    output = json.dumps(
+                        {
+                            "success": True,
+                            "code": 202,
+                            "requires_confirmation": True,
+                            "confirm_id": pending["confirm_id"],
+                            "summary": pending["summary"],
+                            "message": (
+                                "【资金操作二次确认拦截】系统已暂停直接提交售后申请。"
+                                "请向用户清晰核对以上订单号、售后类型与原因，并明确请用户回复"
+                                "“确认提交”完成申请，或回复“取消”放弃操作。"
+                            ),
+                        },
+                        ensure_ascii=False,
+                    )
+                else:
+                    output = await execute(
+                        call["name"], call["args"], context={"session_id": state["session_id"]}
+                    )
+                batch_results.append((call, output))
+
+        for call, output in batch_results:
             emit_event({
                 "type": "tool_result",
                 "agent": role,
                 "name": call["name"],
                 "output": output,
             })
-            # 提取 RAG 检索工具返回的引用来源元数据，供 SSE 与 UI 溯源展示
+            # 提取 RAG 检索工具返回的引用来源元数据，供 SSE 与 UI 溯源展示（必须在裁剪前基于原始 JSON 提取）
             try:
                 parsed_out = json.loads(output)
                 if isinstance(parsed_out, dict) and isinstance(parsed_out.get("citations"), list):
@@ -344,7 +370,8 @@ async def run_worker_node(role: str, state: AgentState, llm: DeepSeekClient) -> 
             except json.JSONDecodeError:
                 pass
             tool_trace.append({"name": call["name"], "args": call["args"], "output": output})
-            messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
+            llm_output, _ = compact_tool_output_for_llm(output)
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": llm_output})
 
             if is_tool_system_failure(output):
                 consecutive_failures += 1

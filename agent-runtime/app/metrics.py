@@ -13,6 +13,9 @@ class RuntimeMetrics:
         self.confirmation_required_total = 0
         self.confirmation_executed_total = 0
         self.semantic_cache_hits_total = 0
+        self.memory_recalls_total = 0
+        self.context_compressions_total = 0
+        self.tool_parallel_batches_total = 0
         self.tokens_total = 0
         self.latency_sum_s = 0.0
         self.route_counts: Counter[str] = Counter()
@@ -46,6 +49,16 @@ class RuntimeMetrics:
         if cache_hit:
             self.semantic_cache_hits_total += 1
 
+    def inc_memory_recall(self, count: int = 1) -> None:
+        if count > 0:
+            self.memory_recalls_total += 1
+
+    def inc_context_compression(self) -> None:
+        self.context_compressions_total += 1
+
+    def inc_tool_parallel_batch(self) -> None:
+        self.tool_parallel_batches_total += 1
+
     def snapshot(self, breaker_snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
         avg_latency = round(self.latency_sum_s / self.requests_total, 3) if self.requests_total else 0.0
         return {
@@ -56,6 +69,9 @@ class RuntimeMetrics:
             "confirmation_required_total": self.confirmation_required_total,
             "confirmation_executed_total": self.confirmation_executed_total,
             "semantic_cache_hits_total": self.semantic_cache_hits_total,
+            "memory_recalls_total": self.memory_recalls_total,
+            "context_compressions_total": self.context_compressions_total,
+            "tool_parallel_batches_total": self.tool_parallel_batches_total,
             "tokens_total": self.tokens_total,
             "avg_latency_s": avg_latency,
             "route_counts": dict(self.route_counts),
@@ -86,6 +102,15 @@ class RuntimeMetrics:
             "# HELP shop_copilot_semantic_cache_hits_total Total product QA requests served by semantic cache",
             "# TYPE shop_copilot_semantic_cache_hits_total counter",
             f"shop_copilot_semantic_cache_hits_total {snap['semantic_cache_hits_total']}",
+            "# HELP shop_copilot_memory_recalls_total Total turns with long-term memory recall",
+            "# TYPE shop_copilot_memory_recalls_total counter",
+            f"shop_copilot_memory_recalls_total {snap['memory_recalls_total']}",
+            "# HELP shop_copilot_context_compressions_total Total rolling session summary compressions",
+            "# TYPE shop_copilot_context_compressions_total counter",
+            f"shop_copilot_context_compressions_total {snap['context_compressions_total']}",
+            "# HELP shop_copilot_tool_parallel_batches_total Total parallel read-only tool batches executed",
+            "# TYPE shop_copilot_tool_parallel_batches_total counter",
+            f"shop_copilot_tool_parallel_batches_total {snap['tool_parallel_batches_total']}",
             "# HELP shop_copilot_llm_tokens_total Total LLM tokens consumed",
             "# TYPE shop_copilot_llm_tokens_total counter",
             f"shop_copilot_llm_tokens_total {snap['tokens_total']}",
@@ -108,6 +133,9 @@ class RuntimeMetrics:
         self.confirmation_required_total = 0
         self.confirmation_executed_total = 0
         self.semantic_cache_hits_total = 0
+        self.memory_recalls_total = 0
+        self.context_compressions_total = 0
+        self.tool_parallel_batches_total = 0
         self.tokens_total = 0
         self.latency_sum_s = 0.0
         self.route_counts.clear()

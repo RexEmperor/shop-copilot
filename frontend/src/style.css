@@ -728,3 +728,90 @@ body,
     max-width: 86%;
   }
 }
+
+/* ── 双层记忆偏好徽章与弹窗 ─────────────────────── */
+.memory-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4f46e5;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.memory-modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.memory-modal {
+  width: min(440px, 100%);
+  background: #fff;
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+}
+
+.memory-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.memory-modal-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 0 0 12px;
+}
+
+.memory-empty {
+  font-size: 13px;
+  color: var(--text-muted);
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.memory-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  background: #f8fafc;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.memory-label {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.memory-val {
+  color: var(--text);
+  font-weight: 500;
+  text-align: right;
+}
+
+.memory-modal-foot {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+}

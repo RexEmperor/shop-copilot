@@ -16,6 +16,7 @@ from app.graph.state import (
     merge_usage,
 )
 from app.llm.client import DeepSeekClient
+from app.memory.service import format_memory_block_for_role
 from app.prompts import load_prompt
 
 logger = logging.getLogger("graph.router")
@@ -70,6 +71,9 @@ def parse_route_decision(raw_text: str | None) -> tuple[str, list[str], str]:
 async def route_node(state: AgentState, llm: DeepSeekClient) -> dict:
     """仅携带最近若干轮历史（截断长回复避免干扰 JSON 输出）做轻量意图分类，不附带任何工具 schema。"""
     system_prompt = load_prompt("router", config.PROMPT_VERSION)
+    mem_hint = format_memory_block_for_role("router", state.get("memory_context"))
+    if mem_hint:
+        system_prompt = f"{system_prompt}\n\n{mem_hint}"
     raw_recent = (state.get("history") or [])[-ROUTER_HISTORY_LIMIT:]
     recent = [
         {

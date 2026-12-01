@@ -3,6 +3,7 @@ import type {
   NotificationItem,
   SessionSummary,
   StreamEvent,
+  UserMemoryItem,
 } from "../types/chat";
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || "";
@@ -44,16 +45,32 @@ export async function fetchMetrics(): Promise<MetricsSnapshot | null> {
   }
 }
 
+export async function fetchUserMemories(userId: string): Promise<UserMemoryItem[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/memory/${encodeURIComponent(userId)}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.items || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function clearUserMemories(userId: string): Promise<void> {
+  await fetch(`${API_BASE}/api/memory/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
 export async function streamAgentChat(
   sessionId: string,
   message: string,
   onEvent: (ev: StreamEvent) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  userId?: string
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/api/agent-chat/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: sessionId, message }),
+    body: JSON.stringify({ session_id: sessionId, message, user_id: userId }),
     signal,
   });
   if (!res.ok || !res.body) {

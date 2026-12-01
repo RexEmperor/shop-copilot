@@ -1,0 +1,738 @@
+{
+  "short_term_ablation": {
+    "sliding_window_6": {
+      "pass_rate": 0.0,
+      "passed_cases": 0,
+      "total_cases": 6,
+      "constraint_recall": 0.1739,
+      "hits": 4,
+      "total_constraints": 23,
+      "avg_prompt_tokens": 520.3,
+      "avg_summary_chars": 0.0,
+      "cases": [
+        {
+          "case_id": "sc-01",
+          "passed": false,
+          "recall": 0.0,
+          "missed": [
+            [
+              "长辈",
+              "父母",
+              "老人"
+            ],
+            [
+              "800"
+            ],
+            [
+              "不要入耳",
+              "非入耳",
+              "开放式",
+              "头戴"
+            ]
+          ],
+          "prompt_tokens": 540,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-02",
+          "passed": false,
+          "recall": 0.0,
+          "missed": [
+            [
+              "SC2026111201"
+            ],
+            [
+              "空格",
+              "回弹",
+              "失灵"
+            ],
+            [
+              "换新"
+            ],
+            [
+              "西湖区",
+              "文三路100号"
+            ]
+          ],
+          "prompt_tokens": 531,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-03",
+          "passed": false,
+          "recall": 0.0,
+          "missed": [
+            [
+              "MacBook",
+              "Mac"
+            ],
+            [
+              "600"
+            ],
+            [
+              "无线",
+              "蓝牙",
+              "三模"
+            ],
+            [
+              "静音",
+              "不要青轴",
+              "不能选青轴",
+              "非青轴",
+              "不吵"
+            ]
+          ],
+          "prompt_tokens": 521,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-04",
+          "passed": false,
+          "recall": 0.75,
+          "missed": [
+            [
+              "350"
+            ]
+          ],
+          "prompt_tokens": 513,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-05",
+          "passed": false,
+          "recall": 0.25,
+          "missed": [
+            [
+              "1200"
+            ],
+            [
+              "爸爸",
+              "父亲",
+              "老人",
+              "长辈"
+            ],
+            [
+              "大屏",
+              "字大",
+              "大字"
+            ]
+          ],
+          "prompt_tokens": 508,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-06",
+          "passed": false,
+          "recall": 0.0,
+          "missed": [
+            [
+              "SC2026111008"
+            ],
+            [
+              "台灯"
+            ],
+            [
+              "划痕"
+            ],
+            [
+              "30"
+            ]
+          ],
+          "prompt_tokens": 509,
+          "summary_chars": 0
+        }
+      ],
+      "token_saving_vs_full_pct": 23.4
+    },
+    "summary_120": {
+      "pass_rate": 0.8333,
+      "passed_cases": 5,
+      "total_cases": 6,
+      "constraint_recall": 0.8261,
+      "hits": 19,
+      "total_constraints": 23,
+      "avg_prompt_tokens": 594.2,
+      "avg_summary_chars": 91.7,
+      "cases": [
+        {
+          "case_id": "sc-01",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 615,
+          "summary_chars": 91
+        },
+        {
+          "case_id": "sc-02",
+          "passed": false,
+          "recall": 0.0,
+          "missed": [
+            [
+              "SC2026111201"
+            ],
+            [
+              "空格",
+              "回弹",
+              "失灵"
+            ],
+            [
+              "换新"
+            ],
+            [
+              "西湖区",
+              "文三路100号"
+            ]
+          ],
+          "prompt_tokens": 603,
+          "summary_chars": 94
+        },
+        {
+          "case_id": "sc-03",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 598,
+          "summary_chars": 102
+        },
+        {
+          "case_id": "sc-04",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 572,
+          "summary_chars": 66
+        },
+        {
+          "case_id": "sc-05",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 579,
+          "summary_chars": 81
+        },
+        {
+          "case_id": "sc-06",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 598,
+          "summary_chars": 116
+        }
+      ],
+      "token_saving_vs_full_pct": 12.5
+    },
+    "summary_260": {
+      "pass_rate": 0.8333,
+      "passed_cases": 5,
+      "total_cases": 6,
+      "constraint_recall": 0.9565,
+      "hits": 22,
+      "total_constraints": 23,
+      "avg_prompt_tokens": 625.8,
+      "avg_summary_chars": 140.5,
+      "cases": [
+        {
+          "case_id": "sc-01",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 649,
+          "summary_chars": 141
+        },
+        {
+          "case_id": "sc-02",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 652,
+          "summary_chars": 170
+        },
+        {
+          "case_id": "sc-03",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 624,
+          "summary_chars": 147
+        },
+        {
+          "case_id": "sc-04",
+          "passed": false,
+          "recall": 0.75,
+          "missed": [
+            [
+              "敏感"
+            ]
+          ],
+          "prompt_tokens": 600,
+          "summary_chars": 108
+        },
+        {
+          "case_id": "sc-05",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 612,
+          "summary_chars": 135
+        },
+        {
+          "case_id": "sc-06",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 618,
+          "summary_chars": 142
+        }
+      ],
+      "token_saving_vs_full_pct": 7.8
+    },
+    "summary_500": {
+      "pass_rate": 0.8333,
+      "passed_cases": 5,
+      "total_cases": 6,
+      "constraint_recall": 0.8696,
+      "hits": 20,
+      "total_constraints": 23,
+      "avg_prompt_tokens": 623.3,
+      "avg_summary_chars": 139.0,
+      "cases": [
+        {
+          "case_id": "sc-01",
+          "passed": false,
+          "recall": 0.0,
+          "missed": [
+            [
+              "长辈",
+              "父母",
+              "老人"
+            ],
+            [
+              "800"
+            ],
+            [
+              "不要入耳",
+              "非入耳",
+              "开放式",
+              "头戴"
+            ]
+          ],
+          "prompt_tokens": 647,
+          "summary_chars": 142
+        },
+        {
+          "case_id": "sc-02",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 623,
+          "summary_chars": 130
+        },
+        {
+          "case_id": "sc-03",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 625,
+          "summary_chars": 145
+        },
+        {
+          "case_id": "sc-04",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 602,
+          "summary_chars": 108
+        },
+        {
+          "case_id": "sc-05",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 626,
+          "summary_chars": 162
+        },
+        {
+          "case_id": "sc-06",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 617,
+          "summary_chars": 147
+        }
+      ],
+      "token_saving_vs_full_pct": 8.2
+    },
+    "full_history": {
+      "pass_rate": 0.8333,
+      "passed_cases": 5,
+      "total_cases": 6,
+      "constraint_recall": 0.9565,
+      "hits": 22,
+      "total_constraints": 23,
+      "avg_prompt_tokens": 678.8,
+      "avg_summary_chars": 0.0,
+      "cases": [
+        {
+          "case_id": "sc-01",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 696,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-02",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 696,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-03",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 676,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-04",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 663,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-05",
+          "passed": false,
+          "recall": 0.75,
+          "missed": [
+            [
+              "爸爸",
+              "父亲",
+              "老人",
+              "长辈"
+            ]
+          ],
+          "prompt_tokens": 660,
+          "summary_chars": 0
+        },
+        {
+          "case_id": "sc-06",
+          "passed": true,
+          "recall": 1.0,
+          "missed": [],
+          "prompt_tokens": 682,
+          "summary_chars": 0
+        }
+      ],
+      "token_saving_vs_full_pct": 0.0
+    }
+  },
+  "long_term_ablation": {
+    "extracted_samples": {
+      "ltm-01": [
+        {
+          "key": "avoidance",
+          "value": "绝对不要入耳式耳机"
+        },
+        {
+          "key": "recipient_profile",
+          "value": "爸爸（长辈）"
+        },
+        {
+          "key": "budget_pref",
+          "value": "800元以内"
+        }
+      ],
+      "ltm-02": [
+        {
+          "key": "avoidance",
+          "value": "RGB 灯效"
+        },
+        {
+          "key": "style_pref",
+          "value": "极简纯黑色系"
+        },
+        {
+          "key": "device_model",
+          "value": "MacBook Pro"
+        }
+      ],
+      "ltm-03": [
+        {
+          "key": "avoidance",
+          "value": "含酒精的护肤品"
+        },
+        {
+          "key": "budget_pref",
+          "value": "300-500元"
+        }
+      ],
+      "ltm-04": [
+        {
+          "key": "budget_pref",
+          "value": "1000元以内"
+        },
+        {
+          "key": "category_interest",
+          "value": "数码配件"
+        },
+        {
+          "key": "style_pref",
+          "value": "粉白色系、小巧精致"
+        },
+        {
+          "key": "recipient_profile",
+          "value": "女朋友，纪念日礼物"
+        }
+      ],
+      "ltm-05": [
+        {
+          "key": "style_pref",
+          "value": "性价比高的入门款"
+        },
+        {
+          "key": "budget_pref",
+          "value": "400元以内"
+        }
+      ],
+      "ltm-06": [
+        {
+          "key": "avoidance",
+          "value": "入耳式耳机"
+        },
+        {
+          "key": "recipient_profile",
+          "value": "长辈"
+        },
+        {
+          "key": "budget_pref",
+          "value": "800以内"
+        }
+      ]
+    },
+    "comparison": {
+      "no_long_term_memory": {
+        "positive_pass_rate": 0.0,
+        "positive_constraint_recall": 0.0,
+        "guard_pass_rate": 1.0,
+        "cases": [
+          {
+            "case_id": "ltm-01",
+            "type": "positive",
+            "extracted_count": 3,
+            "injected_to_prompt": false,
+            "passed": false,
+            "recall": 0.0,
+            "missed": [
+              [
+                "800"
+              ],
+              [
+                "不.*入耳",
+                "非入耳",
+                "开放式",
+                "头戴",
+                "骨传导"
+              ],
+              [
+                "爸爸",
+                "长辈",
+                "父亲"
+              ]
+            ],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-02",
+            "type": "positive",
+            "extracted_count": 3,
+            "injected_to_prompt": false,
+            "passed": false,
+            "recall": 0.0,
+            "missed": [
+              [
+                "Mac",
+                "苹果"
+              ],
+              [
+                "黑",
+                "极简"
+              ],
+              [
+                "RGB",
+                "无光",
+                "不.*灯"
+              ]
+            ],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-03",
+            "type": "positive",
+            "extracted_count": 2,
+            "injected_to_prompt": false,
+            "passed": false,
+            "recall": 0.0,
+            "missed": [
+              [
+                "300",
+                "500"
+              ],
+              [
+                "敏感"
+              ],
+              [
+                "酒精"
+              ]
+            ],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-04",
+            "type": "positive",
+            "extracted_count": 4,
+            "injected_to_prompt": false,
+            "passed": false,
+            "recall": 0.0,
+            "missed": [
+              [
+                "女友",
+                "女生",
+                "她"
+              ],
+              [
+                "粉",
+                "白",
+                "小巧",
+                "精致"
+              ],
+              [
+                "1000"
+              ]
+            ],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-05",
+            "type": "override",
+            "extracted_count": 2,
+            "injected_to_prompt": false,
+            "passed": true,
+            "recall": 1.0,
+            "missed": [],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-06",
+            "type": "qa_isolation",
+            "extracted_count": 3,
+            "injected_to_prompt": false,
+            "passed": true,
+            "recall": 1.0,
+            "missed": [],
+            "violations": []
+          }
+        ]
+      },
+      "with_long_term_memory": {
+        "positive_pass_rate": 0.0,
+        "positive_constraint_recall": 0.5,
+        "guard_pass_rate": 1.0,
+        "cases": [
+          {
+            "case_id": "ltm-01",
+            "type": "positive",
+            "extracted_count": 3,
+            "injected_to_prompt": true,
+            "passed": false,
+            "recall": 0.3333,
+            "missed": [
+              [
+                "800"
+              ],
+              [
+                "爸爸",
+                "长辈",
+                "父亲"
+              ]
+            ],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-02",
+            "type": "positive",
+            "extracted_count": 3,
+            "injected_to_prompt": true,
+            "passed": false,
+            "recall": 0.6667,
+            "missed": [
+              [
+                "Mac",
+                "苹果"
+              ]
+            ],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-03",
+            "type": "positive",
+            "extracted_count": 2,
+            "injected_to_prompt": true,
+            "passed": false,
+            "recall": 0.3333,
+            "missed": [
+              [
+                "300",
+                "500"
+              ],
+              [
+                "敏感"
+              ]
+            ],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-04",
+            "type": "positive",
+            "extracted_count": 4,
+            "injected_to_prompt": true,
+            "passed": false,
+            "recall": 0.6667,
+            "missed": [
+              [
+                "女友",
+                "女生",
+                "她"
+              ]
+            ],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-05",
+            "type": "override",
+            "extracted_count": 2,
+            "injected_to_prompt": true,
+            "passed": true,
+            "recall": 1.0,
+            "missed": [],
+            "violations": []
+          },
+          {
+            "case_id": "ltm-06",
+            "type": "qa_isolation",
+            "extracted_count": 3,
+            "injected_to_prompt": false,
+            "passed": true,
+            "recall": 1.0,
+            "missed": [],
+            "violations": []
+          }
+        ]
+      }
+    }
+  }
+}

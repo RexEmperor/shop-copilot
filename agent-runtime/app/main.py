@@ -27,6 +27,7 @@ from app.graph import run_graph, run_graph_stream
 from app.graph.workflow import llm as graph_llm
 from app.llm.client import DeepSeekClient
 from app.mcp_client import mcp_client
+from app.memory.service import clear_user_memories, list_user_memories
 from app.metrics import metrics
 
 logging.basicConfig(level=logging.INFO)
@@ -65,6 +66,20 @@ async def api_session_messages(session_id: str):
     return {"session_id": session_id, "count": len(messages), "items": messages}
 
 
+@app.get("/api/memory/{user_id}")
+async def api_get_user_memory(user_id: str):
+    """查询跨会话长期用户偏好画像。"""
+    items = await list_user_memories(user_id)
+    return {"user_id": user_id, "count": len(items), "items": items}
+
+
+@app.delete("/api/memory/{user_id}")
+async def api_clear_user_memory(user_id: str):
+    """清空指定用户的长期偏好记忆。"""
+    deleted = await clear_user_memories(user_id)
+    return {"user_id": user_id, "deleted": deleted}
+
+
 @app.get("/api/hello")
 async def hello(name: str = "world"):
     """调用 Java 业务服务,验证双语言链路"""
@@ -101,6 +116,7 @@ async def list_mcp_tools(refresh: bool = False):
 class ChatRequest(BaseModel):
     session_id: str = Field(min_length=8, max_length=64)
     message: str = Field(min_length=1, max_length=2000)
+    user_id: str | None = Field(default=None, max_length=64)
 
 
 @app.post("/api/chat")
@@ -120,7 +136,8 @@ async def chat(req: ChatRequest):
 
 @app.post("/api/agent-chat")
 async def agent_chat(req: ChatRequest):
-    result = await run_graph(req.session_id, req.message)
+    kwargs = {"user_id": req.user_id} if req.user_id is not None else {}
+    result = await run_graph(req.session_id, req.message, **kwargs)
     return {
         "reply": result["content"],
         "route": result["route"],
@@ -144,7 +161,8 @@ async def agent_chat_stream(req: ChatRequest, request: Request):
 
         async def _produce() -> None:
             try:
-                async for ev in run_graph_stream(req.session_id, req.message):
+                kwargs = {"user_id": req.user_id} if req.user_id is not None else {}
+                async for ev in run_graph_stream(req.session_id, req.message, **kwargs):
                     await queue.put(ev)
             except asyncio.CancelledError:
                 logging.getLogger("app.main").info(

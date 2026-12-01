@@ -14,10 +14,12 @@ from app.graph.workers import chitchat_node, fallback_node, run_worker_node, syn
 from app.guardrails.confirmation import classify_confirmation_reply, confirmation_manager
 from app.guardrails.security import check_input_safety, sanitize_output
 from app.llm.client import DeepSeekClient
+from app.memory.service import load_memory_context, schedule_post_turn_memory_tasks
 from app.metrics import metrics
 from app.tools import execute as execute_tool
 
 llm = DeepSeekClient()
+_DEFAULT_GRAPH = None
 
 
 def _route_after_supervisor(state: AgentState) -> str:
@@ -45,7 +47,10 @@ def _route_after_worker(state: AgentState) -> str:
 
 
 def build_graph(llm_client: DeepSeekClient | None = None):
-    """构建并编译多 Agent 协作 StateGraph。"""
+    """构建并编译多 Agent 协作 StateGraph（默认全局 llm 客户端复用已编译单例）。"""
+    global _DEFAULT_GRAPH
+    if (llm_client is None or llm_client is llm) and _DEFAULT_GRAPH is not None:
+        return _DEFAULT_GRAPH
     client = llm_client or llm
     builder = StateGraph(AgentState)
 
@@ -103,7 +108,10 @@ def build_graph(llm_client: DeepSeekClient | None = None):
     builder.add_edge("synthesize", END)
     builder.add_edge("fallback", END)
 
-    return builder.compile()
+    compiled = builder.compile()
+    if llm_client is None or llm_client is llm:
+        _DEFAULT_GRAPH = compiled
+    return compiled
 
 
 def _format_confirmed_tool_reply(tool_name: str, summary: dict, raw_output: str) -> str:
@@ -288,6 +296,7 @@ async def run_graph(
     session_id: str,
     user_message: str,
     *,
+    user_id: str | None = None,
     llm_client: DeepSeekClient | None = None,
 ) -> dict:
     """运行多 Agent 状态机并维护 MySQL + Redis 会话历史顺序契约。"""
@@ -323,13 +332,16 @@ async def run_graph(
             )
             return intercepted
 
-        history = (await get_history(session_id))[-config.HISTORY_MAX_MESSAGES:]
+        full_history = await get_history(session_id)
+        memory_ctx = await load_memory_context(session_id, user_id, full_history)
 
         graph = build_graph(client)
         final_state: AgentState = await graph.ainvoke({
             "session_id": session_id,
+            "user_id": user_id,
             "user_message": user_message,
-            "history": history,
+            "history": memory_ctx["history_window"],
+            "memory_context": memory_ctx,
             "stream_tokens": False,
             "usage": {},
         })
@@ -366,6 +378,13 @@ async def run_graph(
             final_state=final_state,
             elapsed_s=elapsed_s,
         )
+        schedule_post_turn_memory_tasks(
+            session_id=session_id,
+            user_id=user_id,
+            user_message=user_message,
+            assistant_reply=reply,
+            route=final_state.get("route", "guide"),
+        )
 
         return {
             "content": reply,
@@ -388,6 +407,7 @@ async def run_graph_stream(
     session_id: str,
     user_message: str,
     *,
+    user_id: str | None = None,
     llm_client: DeepSeekClient | None = None,
 ):
     """事件流版多 Agent 状态机。
@@ -451,15 +471,27 @@ async def run_graph_stream(
                 }
                 return
 
-            history = (await get_history(session_id))[-config.HISTORY_MAX_MESSAGES:]
+            full_history = await get_history(session_id)
+            memory_ctx = await load_memory_context(session_id, user_id, full_history)
+            if memory_ctx.get("user_memories"):
+                yield {
+                    "type": "memory_recalled",
+                    "count": len(memory_ctx["user_memories"]),
+                    "items": [
+                        {"label": m.get("label") or m.get("key"), "value": m.get("value")}
+                        for m in memory_ctx["user_memories"]
+                    ],
+                }
 
             graph = build_graph(client)
             final_state: AgentState = {}
             async for mode, chunk in graph.astream(
                 {
                     "session_id": session_id,
+                    "user_id": user_id,
                     "user_message": user_message,
-                    "history": history,
+                    "history": memory_ctx["history_window"],
+                    "memory_context": memory_ctx,
                     "stream_tokens": True,
                     "usage": {},
                 },
@@ -501,6 +533,13 @@ async def run_graph_stream(
                 assistant_reply=reply,
                 final_state=final_state,
                 elapsed_s=elapsed_s,
+            )
+            schedule_post_turn_memory_tasks(
+                session_id=session_id,
+                user_id=user_id,
+                user_message=user_message,
+                assistant_reply=reply,
+                route=final_state.get("route", "guide"),
             )
 
             yield {

@@ -156,3 +156,36 @@ class EvalBadcaseQueue(Base):
     promoted_case_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     note: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class SessionMemorySummary(Base):
+    """会话短期滚动摘要表（按消息条数游标 summarized_count 增量压缩，兼容 Redis List 缓存）。"""
+
+    __tablename__ = "session_memory_summary"
+
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    summary_text: Mapped[str] = mapped_column(Text, default="")
+    summarized_count: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class UserLongTermMemory(Base):
+    """跨会话长期用户偏好画像表（同 user_id + memory_key 冲突覆盖更新）。"""
+
+    __tablename__ = "user_long_term_memory"
+    __table_args__ = (
+        UniqueConstraint("user_id", "memory_key", name="uk_user_memory_key"),
+        Index("idx_user_memory_user", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    memory_key: Mapped[str] = mapped_column(String(64))
+    memory_value: Mapped[str] = mapped_column(String(512))
+    confidence: Mapped[float] = mapped_column(Float, default=0.8)
+    source_session_id: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now()
+    )

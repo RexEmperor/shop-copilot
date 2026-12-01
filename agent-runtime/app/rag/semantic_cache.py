@@ -26,6 +26,45 @@ logger = logging.getLogger("rag.semantic_cache")
 _CONTEXT_REF_RE = re.compile(
     r"(刚才|刚刚|上面|上一个|上一条|那款|这款|那个|这个|它|它们|还有吗|还有呢|多少钱|有货吗)"
 )
+_CN_UNIT_NUM_RE = re.compile(r"(三十|十五|[一二三四五六七八九十两])(?=(?:天|日|小时|元|块|折|次|件|个月|年))")
+_CN_NUM_MAP = {
+    "一": "1", "二": "2", "两": "2", "三": "3", "四": "4", "五": "5",
+    "六": "6", "七": "7", "八": "8", "九": "9", "十": "10",
+    "十五": "15", "三十": "30",
+}
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+_EXCEED_BOUNDARY_RE = re.compile(r"(超过|超出|大于|高于|多于|以上|以外|过了)")
+_WITHIN_BOUNDARY_RE = re.compile(r"(以内|不超过|不到|低于|少于|以下|未满|(?<!以)内)")
+_NEGATION_RE = re.compile(r"(不支持|不能|不可|不可以|不包|不算|不是|没有|禁止)")
+
+
+def _normalize_query_numbers(text: str) -> list[str]:
+    normalized = _CN_UNIT_NUM_RE.sub(lambda m: _CN_NUM_MAP.get(m.group(1), m.group(1)), text or "")
+    return _NUMBER_RE.findall(normalized)
+
+
+def _extract_boundary_tags(text: str) -> tuple[str, ...]:
+    tags: set[str] = set()
+    if _EXCEED_BOUNDARY_RE.search(text):
+        tags.add("exceed")
+    if _WITHIN_BOUNDARY_RE.search(text):
+        tags.add("within")
+    return tuple(sorted(tags))
+
+
+def _extract_negation_tags(text: str) -> tuple[str, ...]:
+    return tuple(sorted(set(_NEGATION_RE.findall(text or ""))))
+
+
+def is_semantically_equivalent_candidate(query: str, cached_query: str) -> bool:
+    """二次符号校验：拦截余弦相似度极高但核心数字、边界方向或否定极性相反的缓存错命中。"""
+    if _normalize_query_numbers(query) != _normalize_query_numbers(cached_query):
+        return False
+    if _extract_boundary_tags(query) != _extract_boundary_tags(cached_query):
+        return False
+    if _extract_negation_tags(query) != _extract_negation_tags(cached_query):
+        return False
+    return True
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -141,12 +180,16 @@ class SemanticCache:
                             FROM semantic_cache
                             WHERE kb_version = %s AND expires_at > NOW()
                             ORDER BY query_embedding <=> %s ASC
-                            LIMIT 1
+                            LIMIT 3
                             """,
                             (vec, self._kb_version, vec),
                         )
-                        row = await cur.fetchone()
-                        if row and float(row["similarity"]) >= self.threshold:
+                        rows = await cur.fetchall()
+                        for row in rows:
+                            if float(row["similarity"]) < self.threshold:
+                                break
+                            if not is_semantically_equivalent_candidate(query, row["query_text"]):
+                                continue
                             await cur.execute(
                                 "UPDATE semantic_cache SET hit_count = hit_count + 1 WHERE id = %s",
                                 (row["id"],),
@@ -173,7 +216,11 @@ class SemanticCache:
             if entry["kb_version"] != self._kb_version:
                 continue
             sim = _cosine_similarity(q_vec, entry["embedding"])
-            if sim >= self.threshold and (best is None or sim > best[0]):
+            if (
+                sim >= self.threshold
+                and is_semantically_equivalent_candidate(query, entry["query"])
+                and (best is None or sim > best[0])
+            ):
                 best = (sim, entry)
         self._mem_entries = alive
         if best is None:

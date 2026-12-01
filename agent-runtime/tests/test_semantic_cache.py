@@ -131,3 +131,29 @@ async def test_workflow_product_qa_hits_semantic_cache_with_zero_worker_llm(monk
     assert r2["agents_used"] == ["semantic_cache"]
     assert worker_llm_calls == 2
     assert "买家承担" in r2["content"]
+
+
+async def test_semantic_cache_blocks_numeric_and_boundary_opposites():
+    """高余弦相似度（甚至 1.0）下，核心数字、边界方向或否定极性不同时必须拒绝复用。"""
+    cache = SemanticCache(dsn="", embedder=_FakeEmbedder(), threshold=0.94, enabled=True)
+
+    await cache.store(
+        "买满 200 元能用满减券吗？",
+        "订单满 200 元可使用满减券。",
+        [{"doc_key": "coupon", "title": "优惠券规则"}],
+    )
+    # 满 100 vs 满 200：即使向量完全一致，数字不同也绝不能命中
+    assert await cache.lookup("买满 100 元能用满减券吗？") is None
+
+    await cache.store(
+        "7 天内支持无理由退货吗？",
+        "签收 7 天内支持无理由退货。",
+        [{"doc_key": "return", "title": "退货规则"}],
+    )
+    # 中文数字等价 + 边界一致 -> 允许命中
+    hit = await cache.lookup("七天内可以无理由退货吗？")
+    assert hit is not None
+    # 超过 7 天 vs 7 天内 -> 边界方向相反，绝不能命中
+    assert await cache.lookup("超过 7 天还能无理由退货吗？") is None
+    # 否定极性相反 -> 绝不能命中
+    assert await cache.lookup("7 天内不支持无理由退货吗？") is None

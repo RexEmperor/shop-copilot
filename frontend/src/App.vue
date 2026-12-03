@@ -12,6 +12,8 @@ import {
 } from "./api/client";
 import type {
   ChatMessageItem,
+  ConfirmationField,
+  ConfirmationSummary,
   NotificationItem,
   SessionSummary,
   UserMemoryItem,
@@ -72,6 +74,7 @@ const TOOL_FRIENDLY_STATUS: Record<string, string> = {
   get_product_detail: "正在核对商品最新价格与库存…",
   list_orders: "正在查询您的订单记录…",
   get_order_detail: "正在核对订单详情与物流进度…",
+  create_order: "正在核对商品实时价格、库存与下单信息…",
   list_aftersales: "正在查询您的售后进度…",
   create_aftersale: "正在核对售后申请信息…",
   search_knowledge_base: "正在查阅店铺售后服务规则…",
@@ -228,10 +231,25 @@ async function sendMessage(overrideText?: string) {
   }
 }
 
-async function handleConfirmationChoice(msg: ChatMessageItem, choice: "确认提交" | "取消") {
+function getConfirmationFields(summary: ConfirmationSummary): ConfirmationField[] {
+  if (summary.fields && summary.fields.length > 0) {
+    return summary.fields;
+  }
+  const fallback: ConfirmationField[] = [];
+  if (summary.orderNo) fallback.push({ label: "订单号", value: summary.orderNo });
+  if (summary.aftersaleType) fallback.push({ label: "售后类型", value: summary.aftersaleType });
+  if (summary.reason) fallback.push({ label: "申请原因", value: summary.reason });
+  return fallback;
+}
+
+async function handleConfirmationChoice(msg: ChatMessageItem, action: "confirm" | "cancel") {
   if (!msg.confirmation || msg.confirmation.resolved || streaming.value) return;
-  msg.confirmation.resolved = choice === "确认提交" ? "confirmed" : "cancelled";
-  await sendMessage(choice);
+  msg.confirmation.resolved = action === "confirm" ? "confirmed" : "cancelled";
+  const text =
+    action === "confirm"
+      ? msg.confirmation.summary.confirmCommand || "确认提交"
+      : "取消";
+  await sendMessage(text);
 }
 
 async function clearNotificationBanner() {
@@ -418,35 +436,33 @@ onBeforeUnmount(() => {
                 </span>
               </div>
 
-              <!-- 售后确认卡片 -->
+              <!-- 高危写操作通用二次确认卡片（下单 / 售后） -->
               <div v-if="m.confirmation && !m.confirmation.resolved" class="confirm-card">
-                <div class="confirm-title">🔐 请核对售后申请信息</div>
+                <div class="confirm-title">
+                  {{ m.confirmation.summary.title || "🔐 请核对操作信息" }}
+                </div>
                 <div class="confirm-rows">
-                  <div class="confirm-row">
-                    <span>订单号</span>
-                    <strong>{{ m.confirmation.summary.orderNo }}</strong>
-                  </div>
-                  <div class="confirm-row">
-                    <span>售后类型</span>
-                    <strong>{{ m.confirmation.summary.aftersaleType }}</strong>
-                  </div>
-                  <div class="confirm-row">
-                    <span>申请原因</span>
-                    <strong>{{ m.confirmation.summary.reason }}</strong>
+                  <div
+                    v-for="field in getConfirmationFields(m.confirmation.summary)"
+                    :key="field.label"
+                    class="confirm-row"
+                  >
+                    <span>{{ field.label }}</span>
+                    <strong>{{ field.value }}</strong>
                   </div>
                 </div>
                 <div class="confirm-actions">
                   <button
                     class="btn-confirm"
                     :disabled="streaming"
-                    @click="handleConfirmationChoice(m, '确认提交')"
+                    @click="handleConfirmationChoice(m, 'confirm')"
                   >
-                    确认提交
+                    {{ m.confirmation.summary.confirmLabel || "确认提交" }}
                   </button>
                   <button
                     class="btn-cancel"
                     :disabled="streaming"
-                    @click="handleConfirmationChoice(m, '取消')"
+                    @click="handleConfirmationChoice(m, 'cancel')"
                   >
                     取消
                   </button>

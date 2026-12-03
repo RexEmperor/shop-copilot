@@ -42,9 +42,12 @@ def test_input_safety_blocks_sensitive_words_and_prompt_injection():
 
 def test_classify_confirmation_reply():
     assert classify_confirmation_reply("确认提交") == "confirm"
+    assert classify_confirmation_reply("确认下单") == "confirm"
     assert classify_confirmation_reply("好的，确认！") == "confirm"
     assert classify_confirmation_reply("取消") == "cancel"
     assert classify_confirmation_reply("不退了") == "cancel"
+    assert classify_confirmation_reply("不买了") == "cancel"
+    assert classify_confirmation_reply("取消下单") == "cancel"
     assert classify_confirmation_reply("帮我查一下耳机多少钱") is None
 
 
@@ -261,3 +264,281 @@ async def test_create_aftersale_releases_idempotency_on_failure(monkeypatch):
     r4 = await workflow.run_graph(sid, "确认提交")
     assert "幂等防重" in r4["content"]
     assert calls == 3
+
+
+async def test_create_order_precheck_blocks_placeholders_and_low_stock(monkeypatch):
+    """下单 Harness 前置校验：拦截占位符收货人与库存不足，绝不生成 pending 也不触发建单。"""
+    mgr = ConfirmationManager(redis_client=None, pending_ttl_s=300, idempotency_ttl_s=600)
+    monkeypatch.setattr(workers, "confirmation_manager", mgr)
+    monkeypatch.setattr(workflow, "confirmation_manager", mgr)
+
+    saved: list[tuple[str, str]] = []
+
+    async def fake_get_history(sid):
+        return [{"role": r, "content": c} for r, c in saved]
+
+    async def fake_append_message(sid, role, content, **kwargs):
+        saved.append((role, content))
+
+    monkeypatch.setattr(workflow, "get_history", fake_get_history)
+    monkeypatch.setattr(workflow, "append_message", fake_append_message)
+
+    tool_calls_seen: list[str] = []
+
+    async def fake_execute(name, args, context):
+        tool_calls_seen.append(name)
+        if name == "get_product_detail":
+            return json.dumps(
+                {
+                    "success": True,
+                    "code": 200,
+                    "data": {
+                        "id": 1,
+                        "name": "无线蓝牙耳机 Pro",
+                        "priceCents": 19900,
+                        "priceYuan": "199.00",
+                        "stock": 1,
+                        "status": 1,
+                    },
+                },
+                ensure_ascii=False,
+            )
+        raise AssertionError(f"Should never directly execute write tool: {name}")
+
+    monkeypatch.setattr(workers, "execute", fake_execute)
+    monkeypatch.setattr(workflow, "execute_tool", fake_execute)
+    monkeypatch.setattr(workers, "all_schemas", lambda **kwargs: _async_val([]))
+
+    # 场景 1：模型试图用占位符“张三 / 13800138000”强行下单 -> 前置拦截，不生成 pending
+    calls_1 = {"n": 0}
+
+    class FakePlaceholderLLM:
+        model = "deepseek-chat"
+
+        async def chat(self, messages, tools=None):
+            calls_1["n"] += 1
+            if calls_1["n"] == 1:
+                return {"content": '{"route":"order_aftersale","plan":["order_aftersale"],"reason":"下单"}', "usage": {}}
+            if calls_1["n"] == 2:
+                order_args = {
+                    "productId": 1,
+                    "quantity": 1,
+                    "receiverName": "张三",
+                    "receiverPhone": "13800138000",
+                    "shippingAddress": "默认地址",
+                }
+                return {
+                    "content": "",
+                    "raw_assistant_message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{
+                            "id": "tc_ord_1",
+                            "type": "function",
+                            "function": {"name": "create_order", "arguments": json.dumps(order_args, ensure_ascii=False)},
+                        }],
+                    },
+                    "tool_calls": [{"id": "tc_ord_1", "name": "create_order", "args": order_args}],
+                    "usage": {},
+                }
+            # 验证工具返回了前置拦截提示
+            tool_msgs = [m for m in messages if m["role"] == "tool"]
+            assert "占位符" in tool_msgs[-1]["content"]
+            return {"content": "请先提供您的真实收货人姓名、手机号和详细收货地址。", "tool_calls": [], "usage": {}}
+
+    r1 = await workflow.run_graph("ord-guard-1", "帮我买 1 号耳机", llm_client=FakePlaceholderLLM())
+    assert r1["pending_confirmation"] is None
+    assert await mgr.get_pending("ord-guard-1") is None
+    assert tool_calls_seen == []
+
+    # 场景 2：收货信息真实，但下单数量 5 超过实时库存 1 -> 回源拦截，不生成 pending
+    calls_2 = {"n": 0}
+
+    class FakeLowStockLLM:
+        model = "deepseek-chat"
+
+        async def chat(self, messages, tools=None):
+            calls_2["n"] += 1
+            if calls_2["n"] == 1:
+                return {"content": '{"route":"order_aftersale","plan":["order_aftersale"],"reason":"下单"}', "usage": {}}
+            if calls_2["n"] == 2:
+                order_args = {
+                    "productId": 1,
+                    "quantity": 5,
+                    "receiverName": "林晓",
+                    "receiverPhone": "13912345678",
+                    "shippingAddress": "上海市浦东新区张江路88号",
+                }
+                return {
+                    "content": "",
+                    "raw_assistant_message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{
+                            "id": "tc_ord_2",
+                            "type": "function",
+                            "function": {"name": "create_order", "arguments": json.dumps(order_args, ensure_ascii=False)},
+                        }],
+                    },
+                    "tool_calls": [{"id": "tc_ord_2", "name": "create_order", "args": order_args}],
+                    "usage": {},
+                }
+            tool_msgs = [m for m in messages if m["role"] == "tool"]
+            assert "库存不足" in tool_msgs[-1]["content"]
+            return {"content": "抱歉，该商品当前仅剩 1 件库存，请减少数量。", "tool_calls": [], "usage": {}}
+
+    r2 = await workflow.run_graph("ord-guard-2", "买5个耳机送到张江路88号", llm_client=FakeLowStockLLM())
+    assert r2["pending_confirmation"] is None
+    assert r2["degraded"] is False
+    assert tool_calls_seen == ["get_product_detail"]
+
+
+async def _async_val(val):
+    return val
+
+
+async def test_create_order_two_step_confirmation_grounding_stale_clear_and_idempotency(monkeypatch):
+    """验证 create_order 实时核价、通用确认卡摘要、改口清草稿、取消不建单、确认建单与幂等防重。"""
+    mgr = ConfirmationManager(redis_client=None, pending_ttl_s=300, idempotency_ttl_s=600)
+    monkeypatch.setattr(workers, "confirmation_manager", mgr)
+    monkeypatch.setattr(workflow, "confirmation_manager", mgr)
+
+    saved: list[tuple[str, str]] = []
+
+    async def fake_get_history(sid):
+        return [{"role": r, "content": c} for r, c in saved]
+
+    async def fake_append_message(sid, role, content, **kwargs):
+        saved.append((role, content))
+
+    monkeypatch.setattr(workflow, "get_history", fake_get_history)
+    monkeypatch.setattr(workflow, "append_message", fake_append_message)
+    monkeypatch.setattr(workers, "all_schemas", lambda **kwargs: _async_val([]))
+
+    write_calls: list[dict] = []
+
+    async def fake_execute(name, args, context):
+        if name == "get_product_detail":
+            return json.dumps(
+                {
+                    "success": True,
+                    "code": 200,
+                    "data": {
+                        "id": 1,
+                        "name": "无线蓝牙耳机 Pro",
+                        "priceCents": 19900,
+                        "priceYuan": "199.00",
+                        "stock": 20,
+                        "status": 1,
+                    },
+                },
+                ensure_ascii=False,
+            )
+        if name == "create_order":
+            write_calls.append({"name": name, "args": args})
+            return json.dumps(
+                {
+                    "success": True,
+                    "code": 200,
+                    "data": {
+                        "id": 21,
+                        "orderNo": "O202612030099",
+                        "productNameSnapshot": "无线蓝牙耳机 Pro",
+                        "quantity": args["quantity"],
+                        "totalAmountYuan": "398.00",
+                        "statusText": "待支付",
+                        "receiverName": args["receiverName"],
+                        "receiverPhone": args["receiverPhone"],
+                        "shippingAddress": args["shippingAddress"],
+                    },
+                },
+                ensure_ascii=False,
+            )
+        raise AssertionError(f"Unexpected tool: {name}")
+
+    monkeypatch.setattr(workers, "execute", fake_execute)
+    monkeypatch.setattr(workflow, "execute_tool", fake_execute)
+
+    order_args = {
+        "productId": 1,
+        "quantity": 2,
+        "receiverName": "林晓",
+        "receiverPhone": "13912345678",
+        "shippingAddress": "上海市浦东新区张江路88号",
+    }
+
+    def _make_order_llm():
+        step = {"n": 0}
+
+        class FakeOrderLLM:
+            model = "deepseek-chat"
+
+            async def chat(self, messages, tools=None):
+                step["n"] += 1
+                if step["n"] == 1:
+                    return {"content": '{"route":"order_aftersale","plan":["order_aftersale"],"reason":"下单"}', "usage": {}}
+                if step["n"] == 2:
+                    return {
+                        "content": "",
+                        "raw_assistant_message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [{
+                                "id": "tc_o1",
+                                "type": "function",
+                                "function": {"name": "create_order", "arguments": json.dumps(order_args, ensure_ascii=False)},
+                            }],
+                        },
+                        "tool_calls": [{"id": "tc_o1", "name": "create_order", "args": order_args}],
+                        "usage": {},
+                    }
+                return {"content": "请核对商品与收货信息，回复“确认下单”完成创建。", "tool_calls": [], "usage": {}}
+
+        return FakeOrderLLM()
+
+    sid = "ord-confirm-01"
+    r1 = await workflow.run_graph(sid, "帮我买2件1号耳机，林晓 13912345678 上海市浦东新区张江路88号", llm_client=_make_order_llm())
+    assert len(write_calls) == 0
+    assert r1["pending_confirmation"] is not None
+    summary = r1["pending_confirmation"]["summary"]
+    assert summary["tool"] == "create_order"
+    assert summary["productName"] == "无线蓝牙耳机 Pro"
+    assert summary["unitPriceYuan"] == "199.00"
+    assert summary["totalAmountYuan"] == "398.00"
+    assert summary["confirmLabel"] == "确认下单"
+    assert len(summary["fields"]) == 5
+
+    # 分支 1：用户没确认而是转向其他问题 -> 自动清理过期草稿，防后续误确认
+    class FakeChatLLM:
+        model = "deepseek-chat"
+        n = 0
+
+        async def chat(self, messages, tools=None):
+            self.n += 1
+            if self.n == 1:
+                return {"content": '{"route":"chitchat","plan":[],"reason":"闲聊"}', "usage": {}}
+            return {"content": "好的，您慢慢考虑。", "tool_calls": [], "usage": {}}
+
+    await workflow.run_graph(sid, "我先再看看别的", llm_client=FakeChatLLM())
+    assert await mgr.get_pending(sid) is None
+    assert len(write_calls) == 0
+
+    # 分支 2：重新发起并回复“不买了” -> 取消且零写入
+    await workflow.run_graph(sid, "帮我买2件1号耳机", llm_client=_make_order_llm())
+    r_cancel = await workflow.run_graph(sid, "不买了", llm_client=_make_order_llm())
+    assert r_cancel["route"] == "confirmation"
+    assert "已取消" in r_cancel["content"]
+    assert len(write_calls) == 0
+
+    # 分支 3：重新发起并回复“确认下单” -> 建单恰好 1 次，重放触发幂等拦截
+    await workflow.run_graph(sid, "帮我买2件1号耳机", llm_client=_make_order_llm())
+    r_ok = await workflow.run_graph(sid, "确认下单", llm_client=_make_order_llm())
+    assert r_ok["route"] == "confirmation"
+    assert "O202612030099" in r_ok["content"]
+    assert "398.00" in r_ok["content"]
+    assert len(write_calls) == 1
+
+    await mgr.create_pending(sid, "create_order", order_args, summary=summary)
+    r_dup = await workflow.run_graph(sid, "确认下单", llm_client=_make_order_llm())
+    assert "幂等防重" in r_dup["content"]
+    assert len(write_calls) == 1

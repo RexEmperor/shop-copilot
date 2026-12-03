@@ -40,7 +40,7 @@ class McpServerIntegrationTest {
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
     @Test
-    @DisplayName("Streamable HTTP MCP 协议握手、枚举 6 个业务工具并真实调用商品/订单/售后")
+    @DisplayName("Streamable HTTP MCP 协议握手、枚举 8 个业务工具并真实调用商品/订单/售后")
     void should_handshakeListTools_andInvokeBusinessToolsOverMcp() throws Exception {
         String sessionId = initializeSession();
         sendInitializedNotification(sessionId);
@@ -62,6 +62,7 @@ class McpServerIntegrationTest {
             "get_product_detail",
             "list_orders",
             "get_order_detail",
+            "create_order",
             "create_aftersale",
             "list_aftersales"
         ), toolNames);
@@ -135,6 +136,17 @@ class McpServerIntegrationTest {
                 aftersaleTicketMapper.deleteById(createdTicketId);
             }
         }
+
+        // 8. 调用 create_order：下架商品 #10 被 Java 业务层拒绝 (409)，不产生脏数据
+        JsonNode orderRejectPayload = callTool(sessionId, 10, "create_order", Map.of(
+            "productId", 10,
+            "quantity", 1,
+            "receiverName", "测试收货人",
+            "receiverPhone", "13912345678",
+            "shippingAddress", "北京市海淀区测试路10号"
+        ));
+        assertFalse(orderRejectPayload.path("success").asBoolean());
+        assertEquals(409, orderRejectPayload.path("code").asInt());
     }
 
     private String initializeSession() throws Exception {

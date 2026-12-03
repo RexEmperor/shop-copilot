@@ -11,7 +11,14 @@ from app.chat import append_message, get_history
 from app.graph.router import route_node
 from app.graph.state import AgentState
 from app.graph.workers import chitchat_node, fallback_node, run_worker_node, synthesize_node
-from app.guardrails.confirmation import classify_confirmation_reply, confirmation_manager
+from app.guardrails.confirmation import (
+    classify_confirmation_reply,
+    confirmation_manager,
+    format_cancel_reply,
+    format_confirmed_tool_reply,
+    format_duplicate_reply,
+    format_exception_reply,
+)
 from app.guardrails.security import check_input_safety, sanitize_output
 from app.llm.client import DeepSeekClient
 from app.memory.service import load_memory_context, schedule_post_turn_memory_tasks
@@ -115,37 +122,13 @@ def build_graph(llm_client: DeepSeekClient | None = None):
 
 
 def _format_confirmed_tool_reply(tool_name: str, summary: dict, raw_output: str) -> str:
-    try:
-        parsed = json.loads(raw_output)
-    except json.JSONDecodeError:
-        return f"已按您的确认提交操作，系统返回：{raw_output}"
-
-    if isinstance(parsed, dict) and parsed.get("success"):
-        data = parsed.get("data") or {}
-        if tool_name == "create_aftersale":
-            ticket_no = data.get("ticketNo") or "已生成"
-            refund_yuan = data.get("refundYuan") or "按订单实付金额核定"
-            return (
-                f"已为您成功提交售后申请！\n"
-                f"- 售后工单号：**{ticket_no}**\n"
-                f"- 关联订单号：{summary.get('orderNo')}\n"
-                f"- 售后类型：{summary.get('aftersaleType')}\n"
-                f"- 退款金额：{refund_yuan} 元\n"
-                f"- 当前状态：待审核（商家承诺 48 小时内审核处理）"
-            )
-        return f"操作已确认并执行成功：{json.dumps(data, ensure_ascii=False)}"
-
-    err_msg = parsed.get("message") if isinstance(parsed, dict) else raw_output
-    return (
-        f"抱歉，按您的确认提交订单 {summary.get('orderNo', '')} 的售后申请时被业务规则拦截：{err_msg}。"
-        "如仍有疑问，可回复“转人工”由人工客服协助核实。"
-    )
+    return format_confirmed_tool_reply(tool_name, summary, raw_output)
 
 
 async def _check_pre_graph_interceptors(session_id: str, user_message: str) -> dict | None:
     """图入口前置护栏：
     1. 敏感词 / Prompt Injection 安全拦截（零 LLM 消耗）；
-    2. 资金类操作（create_aftersale）二次确认与幂等执行。
+    2. 资金/交易类高危写操作（create_aftersale / create_order）二次确认与幂等执行。
     命中时返回可直接收尾的结果字典；未命中返回 None 进入正常多 Agent 编排。
     """
     safety = check_input_safety(user_message)
@@ -166,11 +149,13 @@ async def _check_pre_graph_interceptors(session_id: str, user_message: str) -> d
 
     pending = await confirmation_manager.get_pending(session_id)
     if pending:
+        tool_name = pending["tool"]
+        summary = pending["summary"]
         decision = classify_confirmation_reply(user_message)
         if decision == "cancel":
             await confirmation_manager.clear_pending(session_id)
             return {
-                "content": f"好的，已取消订单 {pending['summary'].get('orderNo', '')} 的售后提交，未产生任何操作。",
+                "content": format_cancel_reply(tool_name, summary),
                 "route": "confirmation",
                 "plan": [],
                 "agents_used": ["confirmation"],
@@ -188,7 +173,7 @@ async def _check_pre_graph_interceptors(session_id: str, user_message: str) -> d
             await confirmation_manager.clear_pending(session_id)
             if not acquired:
                 return {
-                    "content": "该笔售后申请已提交过（系统已做幂等防重拦截，未重复提交），您可直接查询售后进度。",
+                    "content": format_duplicate_reply(tool_name, summary),
                     "route": "confirmation",
                     "plan": [],
                     "agents_used": ["confirmation"],
@@ -202,15 +187,12 @@ async def _check_pre_graph_interceptors(session_id: str, user_message: str) -> d
                 }
             try:
                 raw_out = await execute_tool(
-                    pending["tool"], pending["args"], {"session_id": session_id}
+                    tool_name, pending["args"], {"session_id": session_id}
                 )
             except Exception as exc:
                 await confirmation_manager.release_idempotency(idem_key)
                 return {
-                    "content": (
-                        f"提交订单 {pending['summary'].get('orderNo', '')} 的售后申请时服务暂时异常（{exc}），"
-                        "已自动释放提交锁，请稍后重试或回复“转人工”处理。"
-                    ),
+                    "content": format_exception_reply(tool_name, summary, exc),
                     "route": "confirmation",
                     "plan": [],
                     "agents_used": ["confirmation"],
@@ -223,7 +205,7 @@ async def _check_pre_graph_interceptors(session_id: str, user_message: str) -> d
                     "usage": {},
                 }
 
-            reply = _format_confirmed_tool_reply(pending["tool"], pending["summary"], raw_out)
+            reply = _format_confirmed_tool_reply(tool_name, summary, raw_out)
             try:
                 parsed_out = json.loads(raw_out)
                 succeeded = bool(isinstance(parsed_out, dict) and parsed_out.get("success"))
@@ -246,8 +228,10 @@ async def _check_pre_graph_interceptors(session_id: str, user_message: str) -> d
                 "blocked_by_guardrail": None,
                 "pending_confirmation": None,
                 "usage": {},
-                "_executed_tool": {"name": pending["tool"], "args": pending["args"], "output": raw_out},
+                "_executed_tool": {"name": tool_name, "args": pending["args"], "output": raw_out},
             }
+        # 用户既未确认也未取消（如修改数量/地址或转向其他话题），主动清理过期草稿防止后续误触发
+        await confirmation_manager.clear_pending(session_id)
     return None
 
 

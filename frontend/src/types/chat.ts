@@ -6,12 +6,30 @@ export interface CitationItem {
   vector_score?: number | null;
 }
 
+export interface ConfirmationField {
+  label: string;
+  value: string;
+}
+
 export interface ConfirmationSummary {
   tool?: string;
+  actionLabel?: string;
+  title?: string;
+  confirmLabel?: string;
+  confirmCommand?: string;
+  fields?: ConfirmationField[];
   orderNo?: string;
   aftersaleType?: string;
   typeCode?: number;
   reason?: string;
+  productId?: number;
+  productName?: string;
+  quantity?: number;
+  unitPriceYuan?: string;
+  totalAmountYuan?: string;
+  receiverName?: string;
+  receiverPhone?: string;
+  shippingAddress?: string;
 }
 
 export interface UserMemoryItem {

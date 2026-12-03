@@ -58,9 +58,14 @@ async def test_execute_tool_calls_batch_isolates_single_tool_exception():
 
 
 def test_is_parallel_safe_batch_rejects_write_tools():
+    assert "create_order" not in harness.READ_ONLY_TOOLS
     assert harness.is_parallel_safe_batch([
         {"name": "get_order_detail"},
         {"name": "create_aftersale"},
+    ]) is False
+    assert harness.is_parallel_safe_batch([
+        {"name": "get_product_detail"},
+        {"name": "create_order"},
     ]) is False
     assert harness.is_parallel_safe_batch([{"name": "get_order_detail"}]) is False
     assert harness.is_parallel_safe_batch([

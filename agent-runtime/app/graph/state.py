@@ -20,6 +20,9 @@ ROLE_TOOL_ALLOWLIST: dict[str, set[str]] = {
         "semantic_search_products",
     },
     "order_aftersale": {
+        "search_products",
+        "get_product_detail",
+        "create_order",
         "list_orders",
         "get_order_detail",
         "create_aftersale",

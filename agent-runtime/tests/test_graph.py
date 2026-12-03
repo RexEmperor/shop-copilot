@@ -11,6 +11,7 @@ def _mock_schemas():
         "list_categories",
         "search_products",
         "get_product_detail",
+        "create_order",
         "list_orders",
         "get_order_detail",
         "create_aftersale",
@@ -142,6 +143,7 @@ async def test_single_domain_guide_least_privilege_and_enum_injection(session_id
     guide_tool_names = {t["function"]["name"] for t in recorded_tools[1]}
     assert guide_tool_names == {"list_categories", "search_products", "get_product_detail"}
     assert "create_aftersale" not in guide_tool_names
+    assert "create_order" not in guide_tool_names
     sp = next(t for t in recorded_tools[1] if t["function"]["name"] == "search_products")
     assert sp["function"]["parameters"]["properties"]["category"]["enum"] == ["数码", "服饰"]
 
@@ -221,8 +223,16 @@ async def test_cross_domain_collaboration_order_then_guide_and_synthesize(sessio
     assert res["agents_used"] == ["order_aftersale", "guide"]
     assert res["tool_rounds"] == 2
     assert "SO202611240002" in res["content"] and "199.00" in res["content"]
-    # 验证两个专家拿到的工具集严格隔离
-    assert tool_sets_seen[1] == {"list_orders", "get_order_detail", "create_aftersale", "list_aftersales"}
+    # 验证两个专家拿到的工具集严格隔离（guide 始终纯只读，无 create_order/create_aftersale）
+    assert tool_sets_seen[1] == {
+        "search_products",
+        "get_product_detail",
+        "create_order",
+        "list_orders",
+        "get_order_detail",
+        "create_aftersale",
+        "list_aftersales",
+    }
     assert tool_sets_seen[3] == {"list_categories", "search_products", "get_product_detail"}
     assert tool_sets_seen[5] is None  # synthesize 不带工具
 
